@@ -335,3 +335,9 @@ build.bat   # 产物 dist\LayerHUD.exe
 | `docs\firmware-issue.md` | 固件冻结问题的完整排查报告 |
 | `docs\vendor-email.md` | 给商家的邮件草稿与截图清单 |
 | `docs\screenshots\` | 邮件用的浮窗截图 |
+
+## 许可
+
+本项目代码以 [GPL-2.0](LICENSE) 发布。`layerhud/qmk_codes_data.py` 的数值键码表
+由 QMK 的头文件生成（QMK 固件为 GPL-2.0+，见 `tools/gen_qmk_codes.py`），随本项目
+一并按 GPL-2.0 分发。
