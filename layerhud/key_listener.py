@@ -8,9 +8,11 @@ provides the pressed keys for highlighting.
 
 The emitted keycode is QMK's numeric basic keycode (HID usage), `mods` the
 currently held modifiers as QMK's 8-bit bitmask (L: 0x01/02/04/08,
-R: 0x10/20/40/80). Modifier-only transitions are not emitted; they only
-update the `mods` that accompany the next key event. Windows auto-repeat
-is filtered out (a down for a key that is already down).
+R: 0x10/20/40/80). A physical modifier key transition is emitted like any
+key, as QMK's modifier keycode (KC_LCTL..KC_RGUI, 0xE0-0xE7); a modifier
+the firmware holds without a key event (e.g. the shift a tap-hold added)
+still produces no event. Windows auto-repeat is filtered out (a down for a
+key that is already down).
 """
 
 import ctypes
@@ -160,6 +162,12 @@ def keycode_for(make_code, flags, vkey):
 VK_MODS = {0xA2: 0x01, 0xA0: 0x02, 0xA4: 0x04, 0x5B: 0x08,
            0xA3: 0x10, 0xA1: 0x20, 0xA5: 0x40, 0x5C: 0x80}
 
+# Virtual-key -> QMK basic modifier keycode (KC_LCTL..KC_RGUI, 0xE0-0xE7):
+# the same physical keys as VK_MODS, but emitted as keycodes so the passive
+# path can highlight the modifier cap like any other key.
+VK_MOD_KC = {0xA2: 0xE0, 0xA0: 0xE1, 0xA4: 0xE2, 0x5B: 0xE3,
+             0xA3: 0xE4, 0xA1: 0xE5, 0xA5: 0xE6, 0x5C: 0xE7}
+
 
 class RawKeyListener(QThread):
     """Listen for key transitions; one signal per fresh press / release."""
@@ -265,12 +273,22 @@ class RawKeyListener(QThread):
         down = not (kb.Flags & RI_KEY_BREAK)
         mods_bit = VK_MODS.get(kb.VKey)
         if mods_bit:                                          # a modifier
+            key_id = (kb.MakeCode, kb.Flags & RI_KEY_E0)
             if down:
-                self._down.add((kb.MakeCode, kb.Flags & RI_KEY_E0))
+                if key_id in self._down:
+                    return                                    # auto-repeat
+                self._down.add(key_id)
                 self._mods |= mods_bit
-            elif (kb.MakeCode, kb.Flags & RI_KEY_E0) in self._down:
-                self._down.discard((kb.MakeCode, kb.Flags & RI_KEY_E0))
+            elif key_id in self._down:
+                self._down.discard(key_id)
                 self._mods &= ~mods_bit
+            else:
+                return                                        # stray up
+            # emitted like any key so the overlay highlights the modifier
+            # cap; report from Windows so a firmware-held shift still shows
+            report = self._report_mods()
+            self.sigKey.emit(VK_MOD_KC[kb.VKey], report, self._mods, down,
+                             kb.MakeCode, kb.Flags)
             return
         kc = keycode_for(kb.MakeCode, kb.Flags, kb.VKey)
         if kc is None or kc < 0x04:

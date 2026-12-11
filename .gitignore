@@ -9,6 +9,10 @@ __pycache__/
 # PyInstaller intermediates
 build/
 
+# packaged binaries go to GitHub Releases, not the repo
+dist/
+*.exe
+
 # editors / OS
 .vscode/
 .idea/

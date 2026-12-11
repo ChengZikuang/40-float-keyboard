@@ -302,8 +302,9 @@ class Controller(QObject):
         Maps the keycode back to a matrix position on the layer being shown
         and highlights it. The engine is not touched here - it belongs to
         the worker thread; the polls keep the layer keys, this path keeps
-        everything else. Modifiers themselves are not highlighted (a
-        physical shift and one the firmware emitted look the same here).
+        everything else. Modifier key events (0xE0-0xE7) highlight their cap
+        like any other key - but only physical ones: a modifier the firmware
+        holds without a key event (a tap-hold's shift) sends nothing here.
 
         A keycode that matches nothing on the shown layer means the
         firmware has already switched layers (a tap-hold key settles the
@@ -314,7 +315,8 @@ class Controller(QObject):
         a report whose shift nobody pressed, so it cannot mask the modded
         key that did.
         """
-        if self.keymap is None or not 0x04 <= kc <= 0x73:
+        if self.keymap is None or \
+                not (0x04 <= kc <= 0x73 or 0xE0 <= kc <= 0xE7):
             return
         m5 = _mods_to5(mods)
         pos = self.keymap.find_position(self.overlay.layer_no, kc, m5)
@@ -329,7 +331,10 @@ class Controller(QObject):
             if len(matches) == 1:
                 layer, pos = matches[0]
                 how = f"inferred L{layer}"
-                if self.worker is not None:
+                # only a plain key on another layer proves the firmware has
+                # already settled its tap-hold; a modifier may just be held
+                # while typing - it must not settle the pending key
+                if self.worker is not None and not 0xE0 <= kc <= 0xE7:
                     self.worker.force_settle()   # match the firmware now
         if _KEYTRACE:
             tail = (f"-> [{pos[0]},{pos[1]}] {how}" if pos is not None
