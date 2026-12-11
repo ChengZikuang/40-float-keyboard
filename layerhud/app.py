@@ -112,8 +112,7 @@ class Controller(QObject):
         self._sources = None
         self._locked_hinted = False   # one balloon per lock episode
         self._listener = None         # RawKeyListener, set by run()
-        self._passive_pressed = set()  # positions from the key listener,
-        # plus poll-only keys (POLL_ONLY_CODES) the listener never sees
+        self._passive_pressed = set()  # positions from the key listener
         self._vis = None              # last worker visual, for re-rendering
         self._dismissed = False      # closed with the X button for this state
         self.log_path = os.path.join(
@@ -205,7 +204,6 @@ class Controller(QObject):
         worker.engine = self.engine
         worker.sigState.connect(self.on_state)
         worker.sigVisual.connect(self.set_visual)
-        worker.sigPollKey.connect(self.on_poll_key)
         worker.sigHint.connect(self.on_hint)
         worker.sigLive.connect(self.on_live)
         self.push_config()
@@ -347,24 +345,6 @@ class Controller(QObject):
             self._passive_pressed.add(pos)
         else:
             self._passive_pressed.discard(pos)
-        if self._vis is None:
-            self.overlay.set_visuals(frozenset(self._passive_pressed),
-                                     frozenset())
-            return
-        layer, pressed, flashes, sources, toggled, source_keys = self._vis
-        self.overlay.set_visuals(pressed | self._passive_pressed, flashes)
-
-    def on_poll_key(self, row, col, down):
-        """A key only the matrix poll saw (POLL_ONLY_CODES - Windows turns
-        it into nothing, so the listener never fires). The poll names the
-        physical position outright, so there is no keycode to map back."""
-        if self.keymap is None:
-            return
-        self._keylog(f"poll [{row},{col}] {'dn' if down else 'up'}")
-        if down:
-            self._passive_pressed.add((row, col))
-        else:
-            self._passive_pressed.discard((row, col))
         if self._vis is None:
             self.overlay.set_visuals(frozenset(self._passive_pressed),
                                      frozenset())

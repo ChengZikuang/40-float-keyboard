@@ -208,18 +208,6 @@ class TestController(unittest.TestCase):
         self.assertEqual(overlay.labels[(0, 1)][:2], ("7", "Num"))
         self.assertTrue(overlay.isVisible())
 
-    def test_poll_only_key_highlights_by_position(self):
-        """KC_KP_EQUAL (the space cap on layer 5) reaches Windows as
-        nothing at all, so it arrives from the matrix poll as a bare
-        position - no keycode to map back."""
-        ctrl, overlay, _, _, _ = self.make(hidden=False, always_show=False)
-        ctrl.set_visual(5, frozenset(), frozenset(), ["TG(5)"], True,
-                        {(3, 10): ctrl.keymap.key_at(0, 3, 10)})
-        ctrl.on_poll_key(3, 6, True)
-        self.assertIn((3, 6), overlay.pressed)
-        ctrl.on_poll_key(3, 6, False)
-        self.assertNotIn((3, 6), overlay.pressed)
-
     def test_hidden_overlay_stays_hidden(self):
         """Regression: every reconnect made a hidden overlay reappear."""
         ctrl, overlay, tray, _, _ = self.make(hidden=True)
@@ -504,10 +492,6 @@ class TestWorkerEndToEnd(unittest.TestCase):
             lambda *a: self.visuals.append(a[0]), Qt.DirectConnection)
         self.worker.sigHint.connect(self.hints.append, Qt.DirectConnection)
         self.worker.sigLive.connect(self.lives.append, Qt.DirectConnection)
-        self.pollkeys = []
-        self.worker.sigPollKey.connect(
-            lambda r, c, d: self.pollkeys.append((r, c, d)),
-            Qt.DirectConnection)
 
     def tearDown(self):
         self.worker.stop()
@@ -556,25 +540,6 @@ class TestWorkerEndToEnd(unittest.TestCase):
         self.worker.start()
         self.assertTrue(self.wait_for(lambda: STATE_READY in self.states))
         self.assertTrue(self.wait_for(lambda: self.lives))
-
-    def test_poll_highlights_what_windows_never_reports(self):
-        """KC_KP_EQUAL at [3,6]: Windows turns it into nothing, the passive
-        listener stays silent, so the poll flags the cap by position (down
-        and up). A normal key must not produce a poll event."""
-        self.start_ready()
-        self.hid.matrix[3] |= 1 << 10            # TG(5) down: layer 5 shows
-        self.assertTrue(self.wait_for(lambda: self.visuals[-1:] == [5]))
-        self.hid.matrix[3] |= 1 << 6             # the space cap, KP_EQUAL
-        self.assertTrue(self.wait_for(
-            lambda: (3, 6, True) in self.pollkeys))
-        self.hid.matrix[3] &= ~(1 << 6)
-        self.assertTrue(self.wait_for(
-            lambda: (3, 6, False) in self.pollkeys))
-        before = len(self.pollkeys)
-        self.hid.matrix[1] |= 1 << 1             # KP 4: a normal key
-        self.assertFalse(self.wait_for(lambda: False, timeout=0.4))
-        self.assertEqual(len(self.pollkeys), before)
-        self.hid.matrix[3] &= ~(1 << 10)
 
     # -------------------------------------------------------------- tests
     def test_only_the_matrix_is_requested_at_the_configured_interval(self):

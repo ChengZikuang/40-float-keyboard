@@ -216,14 +216,6 @@ class TestLayer5NumpadHighlight(unittest.TestCase):
             with self.subTest(legend=legend, sc=hex(sc), kc=hex(kc)):
                 self.assertEqual(self.km.find_position(5, kc, 0), want)
 
-    def test_keypad_equal_reaches_no_keycode(self):
-        """The wide cap at the space position is KC_KP_EQUAL. Windows turns
-        its HID usage into nothing at all, so no make code maps to it and
-        only the matrix poll can highlight it (see POLL_ONLY_CODES)."""
-        from layerhud.device_worker import POLL_ONLY_CODES
-        self.assertIn(0x67, POLL_ONLY_CODES)          # KC_KP_EQUAL
-        self.assertIn(self.km.key_at(5, 3, 6).base, POLL_ONLY_CODES)
-
 
 @unittest.skipUnless(sys.platform == "win32", "Windows only")
 class TestAgainstWindowsLayout(unittest.TestCase):
