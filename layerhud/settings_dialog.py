@@ -70,6 +70,26 @@ class SettingsDialog(QDialog):
         self.live.setChecked(bool(settings.get("live_keymap")))
         form.addRow("", self.live)
 
+        self.sound = QCheckBox("按键音效（每次按下播放打字声）")
+        self.sound.setChecked(bool(settings.get("sound")))
+        form.addRow("", self.sound)
+
+        self.sound_volume = QSlider(Qt.Horizontal)
+        self.sound_volume.setRange(0, 150)
+        try:
+            volume = float(settings.get("sound_volume", 1.0) or 1.0)
+        except (TypeError, ValueError):
+            volume = 1.0
+        self.sound_volume.setValue(int(round(volume * 100)))
+        self.sound_volume_text = QLabel("{}%".format(self.sound_volume.value()))
+        self.sound_volume_text.setMinimumWidth(40)
+        self.sound_volume.valueChanged.connect(
+            lambda v: self.sound_volume_text.setText("{}%".format(v)))
+        sound_volume_row = QHBoxLayout()
+        sound_volume_row.addWidget(self.sound_volume, 1)
+        sound_volume_row.addWidget(self.sound_volume_text)
+        form.addRow("音效音量", sound_volume_row)
+
         self.reset_pos = QPushButton("恢复默认位置")
         self.reset_pos.clicked.connect(self._reset_position)
         form.addRow("悬浮窗位置", self.reset_pos)
@@ -93,5 +113,7 @@ class SettingsDialog(QDialog):
             "click_through": self.click.isChecked(),
             "always_show": self.always.isChecked(),
             "live_keymap": self.live.isChecked(),
+            "sound": self.sound.isChecked(),
+            "sound_volume": round(self.sound_volume.value() / 100.0, 2),
         })
         super().accept()

@@ -1,3 +1,4 @@
 PySide6-Essentials>=6.6
 hidapi>=0.14
 pyinstaller>=6.0
+miniaudio>=1.61

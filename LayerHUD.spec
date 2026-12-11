@@ -21,7 +21,7 @@ a = Analysis(
     ["run.py"],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[("assets/typewriter.mp3", "assets")],
     hiddenimports=["hid"],
     hookspath=[],
     hooksconfig={},

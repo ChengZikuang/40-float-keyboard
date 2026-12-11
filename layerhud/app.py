@@ -24,6 +24,7 @@ from .overlay import GAP, Overlay
 from .qmk_codes import describe
 from .settings import Settings
 from .settings_dialog import SettingsDialog
+from .sound import KeySounds
 from .tray import Tray
 
 STATE_LOCKED = "locked"
@@ -93,7 +94,8 @@ def layer_label(keymap, layer, row, col, custom=None, sources=None):
 class Controller(QObject):
     """Glue between worker thread signals and the overlay."""
 
-    def __init__(self, app, settings, keymap, engine, overlay, tray):
+    def __init__(self, app, settings, keymap, engine, overlay, tray,
+                 sounds=None):
         super().__init__()
         self.app = app
         self.settings = settings
@@ -104,6 +106,7 @@ class Controller(QObject):
         self.overlay = overlay
         self.tray = tray
         self.worker = None
+        self.sounds = sounds if sounds is not None else KeySounds()
         self.definition = None        # keyboard definition json
         self.device_geometry = None   # BoardGeometry from the definition
         self.board = None
@@ -113,6 +116,7 @@ class Controller(QObject):
         self._locked_hinted = False   # one balloon per lock episode
         self._listener = None         # RawKeyListener, set by run()
         self._passive_pressed = set()  # positions from the key listener
+        self._engine_pressed = frozenset()   # layer keys the polls reported
         self._vis = None              # last worker visual, for re-rendering
         self._dismissed = False      # closed with the X button for this state
         self.log_path = os.path.join(
@@ -188,7 +192,13 @@ class Controller(QObject):
 
     def set_visual(self, layer, pressed, flashes, sources, toggled,
                    source_keys):
-        self._vis = (layer, frozenset(pressed), frozenset(flashes),
+        # layer keys produce no USB event, so their strike sound comes from
+        # the poll edge (the passive path covers every key Windows sees)
+        pressed_set = frozenset(pressed)
+        if pressed_set - self._engine_pressed:
+            self.sounds.play_layer_key()
+        self._engine_pressed = pressed_set
+        self._vis = (layer, pressed_set, frozenset(flashes),
                      list(sources), bool(toggled), dict(source_keys or {}))
         self.overlay.set_visuals(pressed | self._passive_pressed, flashes)
         sources = list(sources)
@@ -314,6 +324,8 @@ class Controller(QObject):
         if self.keymap is None or \
                 not (0x04 <= kc <= 0x73 or 0xE0 <= kc <= 0xE7):
             return
+        if down:
+            self.sounds.play_keycode(kc)
         m5 = _mods_to5(mods)
         pos = self.keymap.find_position(self.overlay.layer_no, kc, m5)
         how = "direct"
@@ -467,6 +479,26 @@ class Controller(QObject):
             self.use_keymap(self.file_keymap)
         self.tray.set_note("")
 
+    # ------------------------------------------------------------- sound
+    def toggle_sound(self, on):
+        """Tray toggle: enable the typing sound, or switch it off."""
+        if bool(on):
+            error = self.sounds.set_enabled(True)
+            if error is not None:
+                self.tray.hint(f"按键音效无法开启：{error}")
+                self.tray.set_sound(False)
+                self.settings.set("sound", False)
+                return
+            self.settings.set("sound", True)
+        else:
+            self.sounds.set_enabled(False)
+            self.settings.set("sound", False)
+
+    def apply_sound_settings(self):
+        """(Re)apply the persisted sound switch and volume."""
+        self.sounds.set_volume(float(self.settings.get("sound_volume") or 1.0))
+        self.toggle_sound(bool(self.settings.get("sound")))
+
     # ----------------------------------------------------------- actions
     def _user_hide(self):
         """Close button: hide for what is on show right now. The overlay
@@ -507,6 +539,7 @@ class Controller(QObject):
         self.set_live_mode(self.settings.get("live_keymap"))
         self.push_config()
         self.sync_visibility()
+        self.apply_sound_settings()
 
     def shutdown(self):
         if self.worker is not None:
@@ -515,6 +548,7 @@ class Controller(QObject):
         if self._listener is not None:
             self._listener.stop()
             self._listener.wait(1000)
+        self.sounds.close()
 
     def quit(self):
         """Exit from the tray menu or from the overlay's right-click menu."""
@@ -709,11 +743,13 @@ def run(argv, args):
     tray.click_through_toggled.connect(controller.toggle_click_through)
     tray.always_show_toggled.connect(controller.toggle_always_show)
     tray.live_toggled.connect(controller.set_live_mode)
+    tray.sound_toggled.connect(controller.toggle_sound)
     tray.reconnect_requested.connect(controller.reconnect)
     tray.unlock_requested.connect(controller.request_unlock)
     tray.quit_requested.connect(controller.quit)
     overlay.set_context_menu(tray.menu)
     controller.push_config()
+    controller.apply_sound_settings()
 
     # the backup file is re-read whenever Vial (or the user) rewrites it
     from PySide6.QtCore import QFileSystemWatcher

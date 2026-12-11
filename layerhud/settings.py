@@ -23,6 +23,9 @@ DEFAULTS = {
     "pos": None,              # [x, y] saved window position
     "tapping_term": 0.0,      # ms; 0 = take it from the Vial backup/keyboard
     "live_keymap": False,     # show what the keyboard has, not the JSON file
+    "sound": False,           # typing sound on every keypress; off by default
+                              # because the listener hears every keyboard
+    "sound_volume": 1.0,      # typing sound multiplier (1.0 = 100%)
 }
 
 

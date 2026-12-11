@@ -46,6 +46,7 @@ class Tray(QObject):
     click_through_toggled = Signal(bool)
     always_show_toggled = Signal(bool)
     live_toggled = Signal(bool)
+    sound_toggled = Signal(bool)
     quit_requested = Signal()
 
     def __init__(self, settings):
@@ -114,6 +115,13 @@ class Tray(QObject):
         self.act_live.setChecked(bool(settings.get("live_keymap")))
         self.act_live.toggled.connect(self.live_toggled)
         menu.addAction(self.act_live)
+
+        self.act_sound = QAction("按键音效（打字声）")
+        self.act_sound.setCheckable(True)
+        self.act_sound.setChecked(bool(settings.get("sound")))
+        self.act_sound.setToolTip("每次按下按键播放一声打字音，默认关闭")
+        self.act_sound.toggled.connect(self.sound_toggled)
+        menu.addAction(self.act_sound)
         menu.addSeparator()
 
         self.act_quit = QAction("退出程序")
@@ -148,6 +156,9 @@ class Tray(QObject):
 
     def set_live(self, on):
         self._set_checked(self.act_live, on)
+
+    def set_sound(self, on):
+        self._set_checked(self.act_sound, on)
 
     @staticmethod
     def _set_checked(action, on):
