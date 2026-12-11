@@ -1,9 +1,18 @@
 # LayerHUD — QMK/Vial 分层键盘悬浮显示
 
-按住层键（`MO` / `LT` / `TT`，或用 `TG` 切换到某一层）时，屏幕下方弹出悬浮键盘，
-显示该层的键位内容并实时高亮按下的键；回到默认层自动淡出。面向盲打用户：
-不用低头看键盘，也不会忘记"Fn 层里那个键在哪"。参考 Windows 触摸键盘的悬浮形态
-与 Vial 的键帽样式。
+**A keyboard layer indicator for Windows** — an on-screen keyboard overlay
+that pops up whenever you switch layers on a QMK/Vial keyboard (40% boards
+in particular), showing that layer's keycaps and highlighting pressed keys
+in real time. Works with the stock Vial firmware: no custom firmware needed,
+the layout is read from a Vial backup JSON, caps are drawn with their real
+key widths, and everything ships as a single exe.
+
+按住层键（`MO` / `LT` / `TT`，或用 `TG` 切层到某一层）时，屏幕下方弹出悬浮键盘，
+在屏幕上显示当前层的键位内容并实时高亮按下的键（按键高亮）；回到默认层自动淡出。
+面向 40% 键盘（40 配列）这类靠分层的小键盘盲打用户：不用低头看键盘，也不会忘记
+"Fn 层里那个键在哪"。参考 Windows 触摸键盘的悬浮形态与 Vial 的键帽样式。
+与同类 layer overlay 工具的不同：只用键盘自带的 Vial 固件（不用刷固件、不用改
+键位），键位直接读 Vial 备份，按真实键宽绘制，单个 exe、中文界面。
 
 ## 界面预览
 
@@ -96,7 +105,7 @@ USB (Vial raw HID, usage 0xFF60/0x61)                     系统按键事件 (Ra
   USER 键等写法）、不抢焦点、可鼠标穿透、拖动标题栏记忆位置、淡入淡出、
   每显示器约束；右键浮窗弹出与托盘一致的菜单。
 - 诊断：托盘气泡、日志轮转、逐键追踪（默认关闭，见下）、单元测试覆盖协议/
-  引擎/监听/GUI（120 个用例，全部离线，不需要硬件）。
+  引擎/监听/GUI（126 个用例，全部离线，不需要硬件）。
 
 ## 架构与模块
 
@@ -231,7 +240,7 @@ backup/               已废弃的自适应轮询策略（poll_policy.py）；�
 ```bash
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
-# 单元测试（协议/引擎/监听/GUI/端到端，120 个用例，全部离线，不需要硬件）
+# 单元测试（协议/引擎/监听/GUI/端到端，126 个用例，全部离线，不需要硬件）
 .venv\Scripts\python -m unittest discover -s tests
 # 离屏截图（不连键盘）；--geometry device 使用缓存的键盘定义（真实键宽）
 .venv\Scripts\python -m layerhud --screenshot out.png --layer 2 --geometry device
