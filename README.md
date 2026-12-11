@@ -28,7 +28,7 @@ key widths, and everything ships as a single exe.
 实际切层输入的屏幕录像：按住 `LT 2`（空格）弹出第 2 层输入数字和符号，松开
 回到默认层，按下的键全程实时高亮。
 
-![切层输入演示（屏幕录像）](docs/screenshots/demo_typing.gif)
+<p align="center"><img src="docs/screenshots/demo_typing.gif" width="392" alt="切层输入演示（屏幕录像）"></p>
 
 ## 三种实现方式对比
 
@@ -199,7 +199,7 @@ backup/               已废弃的自适应轮询策略（poll_policy.py）；�
    开始之后请按完：中途放弃会让键盘停在"解锁进行中"，Vial 就连不上了，
    只能断电重插恢复。
 
-   ![解锁提示界面：高亮要按住的键，进度条走完即解锁](docs/screenshots/unlock.jpg)
+   <p align="center"><img src="docs/screenshots/unlock.jpg" width="396" alt="解锁提示界面：高亮要按住的键，进度条走完即解锁"></p>
 4. 也可以在 Vial 里解锁（Security → Unlock，之后关掉 Vial 也不会重新上锁），
    再点托盘菜单"连接键盘"。
 5. 之后按住层键即可看到对应层弹出。标题栏会写明是哪个键在维持这一层，
@@ -227,7 +227,7 @@ backup/               已废弃的自适应轮询策略（poll_policy.py）；�
 托盘里的"显示悬浮键盘"。**右键点悬浮窗（或标题栏空白处）会弹出和托盘一样的
 菜单**，里面同样有"退出程序"。浮窗左上角齿轮打开设置；在标题栏外双击也能打开。
 
-![托盘菜单](docs/screenshots/tray_menu.jpg)
+<p align="center"><img src="docs/screenshots/tray_menu.jpg" width="254" alt="托盘菜单"></p>
 
 ## 设置（浮窗左上角齿轮）
 
@@ -244,7 +244,7 @@ backup/               已废弃的自适应轮询策略（poll_policy.py）；�
 | 音效音量 | 0–150%，默认 100%（采样已归一到 -6 dBFS，多个声音重叠时自动混音） |
 | 悬浮窗位置 | 拖动标题栏移动，松手即保存。**注意："恢复默认位置"按钮目前是坏的**（见"已知缺陷"），点击后确定会报错且位置不恢复 |
 
-![设置对话框](docs/screenshots/settings_dialog.jpg)
+<p align="center"><img src="docs/screenshots/settings_dialog.jpg" width="380" alt="设置对话框"></p>
 
 ## 运行方式（开发）
 
