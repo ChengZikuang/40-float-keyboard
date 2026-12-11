@@ -25,6 +25,11 @@ key widths, and everything ships as a single exe.
 [设置对话框](docs/screenshots/settings_dialog.jpg)、
 [托盘菜单](docs/screenshots/tray_menu.jpg)。
 
+实际切层输入的屏幕录像：按住 `LT 2`（空格）弹出第 2 层输入数字和符号，松开
+回到默认层，按下的键全程实时高亮。
+
+![切层输入演示（屏幕录像）](docs/screenshots/demo_typing.gif)
+
 ## 三种实现方式对比
 
 做一个"切层时显示键位"的工具，有三种可想到的路径。层键的特殊之处在于：
