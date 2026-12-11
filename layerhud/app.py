@@ -110,10 +110,10 @@ class Controller(QObject):
         self.source_keys = {}
         self.live_term = None         # tapping term reported by the keyboard
         self._sources = None
-        self._toggled = None
         self._locked_hinted = False   # one balloon per lock episode
         self._listener = None         # RawKeyListener, set by run()
-        self._passive_pressed = set()  # positions from the key listener
+        self._passive_pressed = set()  # positions from the key listener,
+        # plus poll-only keys (POLL_ONLY_CODES) the listener never sees
         self._vis = None              # last worker visual, for re-rendering
         self._dismissed = False      # closed with the X button for this state
         self.log_path = os.path.join(
@@ -163,7 +163,7 @@ class Controller(QObject):
                                    for key in board.keys}
             self.overlay.update()
 
-    def set_layer(self, layer, sources=(), toggled=False):
+    def set_layer(self, layer, sources=()):
         if layer != self.overlay.layer_no:
             self._dismissed = False
             self._passive_pressed.clear()   # re-map on the new layer
@@ -171,8 +171,6 @@ class Controller(QObject):
         title = f"Layer {layer}" if layer != default else "LayerHUD"
         if sources:
             title += "  \u00b7  " + " + ".join(sources)
-        if toggled:
-            title += "\uff08\u5df2\u5207\u6362\uff0c\u518d\u6309\u4e00\u6b21\u5173\u95ed\uff09"
         self.overlay.set_layer_content(layer, title)
         self.refresh_board()
         self.sync_visibility()
@@ -196,11 +194,10 @@ class Controller(QObject):
         self.overlay.set_visuals(pressed | self._passive_pressed, flashes)
         sources = list(sources)
         if layer != self.overlay.layer_no or sources != self._sources or \
-                bool(toggled) != self._toggled or \
                 set(source_keys or ()) != set(self.source_keys):
             self.source_keys = dict(source_keys or {})
-            self._sources, self._toggled = sources, bool(toggled)
-            self.set_layer(layer, sources, bool(toggled))
+            self._sources = sources
+            self.set_layer(layer, sources)
 
     # ----------------------------------------------------------- worker
     def attach_worker(self, worker):
@@ -208,6 +205,7 @@ class Controller(QObject):
         worker.engine = self.engine
         worker.sigState.connect(self.on_state)
         worker.sigVisual.connect(self.set_visual)
+        worker.sigPollKey.connect(self.on_poll_key)
         worker.sigHint.connect(self.on_hint)
         worker.sigLive.connect(self.on_live)
         self.push_config()
@@ -349,6 +347,24 @@ class Controller(QObject):
             self._passive_pressed.add(pos)
         else:
             self._passive_pressed.discard(pos)
+        if self._vis is None:
+            self.overlay.set_visuals(frozenset(self._passive_pressed),
+                                     frozenset())
+            return
+        layer, pressed, flashes, sources, toggled, source_keys = self._vis
+        self.overlay.set_visuals(pressed | self._passive_pressed, flashes)
+
+    def on_poll_key(self, row, col, down):
+        """A key only the matrix poll saw (POLL_ONLY_CODES - Windows turns
+        it into nothing, so the listener never fires). The poll names the
+        physical position outright, so there is no keycode to map back."""
+        if self.keymap is None:
+            return
+        self._keylog(f"poll [{row},{col}] {'dn' if down else 'up'}")
+        if down:
+            self._passive_pressed.add((row, col))
+        else:
+            self._passive_pressed.discard((row, col))
         if self._vis is None:
             self.overlay.set_visuals(frozenset(self._passive_pressed),
                                      frozenset())

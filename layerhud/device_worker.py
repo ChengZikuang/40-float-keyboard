@@ -49,6 +49,13 @@ _LOG_MAX_BYTES = 512 * 1024
 # LAYERHUD_KEYTRACE=1 to enable it while debugging.
 _KEYTRACE = bool(os.environ.get("LAYERHUD_KEYTRACE"))
 
+# Basic keycodes the firmware sends but Windows turns into nothing at all -
+# no character, no usable make code (KC_KP_EQUAL, HID usage 0x67, becomes
+# a VK no layout maps; the firmware really does transmit it). The passive
+# listener never hears these keys, so a matrix poll is the only witness:
+# the highlighted position is taken from the layer being shown.
+POLL_ONLY_CODES = frozenset({0x67})     # KC_KP_EQUAL
+
 
 class DeviceWorker(QThread):
     sigState = Signal(str, dict)      # STATE_*, payload
@@ -57,6 +64,9 @@ class DeviceWorker(QThread):
     sigVisual = Signal(int, frozenset, frozenset, list, bool, object)
     sigHint = Signal(str)             # tray balloon text
     sigLive = Signal(object)          # {"keymap", "tapping_term", "tapping_toggle"}
+    # (row, col, down) for a key only the matrix poll can see - see
+    # POLL_ONLY_CODES
+    sigPollKey = Signal(int, int, bool)
 
     DEFAULT_POLL_MS = 40
     SLEEP_TICK_MS = 150               # how often the sleeping loop looks around
@@ -552,7 +562,17 @@ class DeviceWorker(QThread):
                 if _KEYTRACE:
                     self._log(f"matrix {'P' if pressed else 'R'} [{r},{b}]")
                 if self.keymap.key_at(0, r, b).kind not in LAYER_KINDS:
-                    continue              # a normal key: the listener's job
+                    # a normal key: the listener's job - except the codes
+                    # Windows swallows whole (POLL_ONLY_CODES), which reach
+                    # nobody on the OS side and must be highlighted from
+                    # this diff, by position, on the layer being shown
+                    shown = self.keymap.key_at(
+                        self._engine.effective_layer(), r, b)
+                    if shown.base in POLL_ONLY_CODES:
+                        self.sigPollKey.emit(r, b, pressed)
+                        self._recent.append((stamp, "P" if pressed else "R",
+                                             shown.code))
+                    continue
                 if pressed:
                     self._engine.on_press(r, b)
                 else:

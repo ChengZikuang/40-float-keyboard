@@ -43,6 +43,7 @@ class TestKeycodeFor(unittest.TestCase):
             (0x05, 0x30), (0x11, 0x31), (0x10, 0x32), (0x36, 0x33),
             (0x37, 0x34), (0x38, 0x35),                  # Z.. /
             (0x55, 0x37), (0x2C, 0x39),                  # KP* Space
+            (0x56, 0x4A), (0x57, 0x4E),                  # KP- KP+
             (0x3A, 0x3B), (0x3B, 0x3C), (0x3C, 0x3D), (0x3D, 0x3E),
             (0x3E, 0x3F), (0x3F, 0x40), (0x40, 0x41), (0x41, 0x42),
             (0x42, 0x43), (0x43, 0x44),                  # F1-F10
@@ -74,6 +75,12 @@ class TestKeycodeFor(unittest.TestCase):
         self.assertEqual(keycode_for(0x4C, 0, 0x65), 0x5D)   # KP 5
         self.assertEqual(keycode_for(0x53, 0, 0x6E), 0x63)   # KP .
         self.assertEqual(keycode_for(0x53, 0, 0x2E), 0x4C)   # Delete
+        # KP2/KP3 sat one slot low for a while (KP_ENTER's code in the
+        # sequence): pressing 3 highlighted the `2` cap, 2 the Enter cap
+        self.assertEqual(keycode_for(0x50, 0, 0x62), 0x5A)   # KP 2
+        self.assertEqual(keycode_for(0x51, 0, 0x63), 0x5B)   # KP 3
+        self.assertEqual(keycode_for(0x50, 0, 0x28), 0x51)   # Down
+        self.assertEqual(keycode_for(0x51, 0, 0x22), 0x4E)   # PgDn
 
     def test_extended_keys(self):
         self.assertEqual(keycode_for(0x1C, 0x02, 0x0D), 0x58)   # KP Enter
@@ -169,6 +176,53 @@ class TestLayer2Highlight(unittest.TestCase):
             self.km.find_position(2, keycode_for(0x28, 0, 0), 0), (2, 7))
         self.assertEqual(
             self.km.find_position(2, keycode_for(0x35, 0, 0), 0), (2, 8))
+
+
+class TestLayer5NumpadHighlight(unittest.TestCase):
+    """The diy sample's layer 5 (TG(5) numpad) fed with real make codes:
+    pressing KP3 must highlight the `Num 3` cap, KP+/KP- their own caps -
+    all three were dead once (KP3 sat on KP2's code; KP+/KP- had no entry
+    at all, while `+` and `-` still reached the application, so only the
+    highlight was missing)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.km, _ = load_keymap(DIY)
+
+    def test_every_numpad_cap_highlights_itself(self):
+        # (legend, make code, E0 flag, NumLock-on VKey, (row, col))
+        cases = [
+            ("NumLock", 0x45, 0, 0x90, (0, 0)),
+            ("Num 7", 0x47, 0, 0x67, (0, 1)),
+            ("Num 8", 0x48, 0, 0x68, (0, 2)),
+            ("Num 9", 0x49, 0, 0x69, (0, 3)),
+            ("Bksp", 0x0E, 0, 0x08, (0, 11)),
+            ("Num 4", 0x4B, 0, 0x64, (1, 1)),
+            ("Num 5", 0x4C, 0, 0x65, (1, 2)),
+            ("Num 6", 0x4D, 0, 0x66, (1, 3)),
+            ("Num +", 0x4E, 0, 0x6B, (1, 6)),
+            ("Num -", 0x4A, 0, 0x6D, (1, 7)),
+            ("Num *", 0x37, 0, 0x6A, (1, 8)),
+            ("Num /", 0x35, 2, 0x6F, (1, 9)),
+            ("Num Enter", 0x1C, 2, 0x0D, (1, 10)),
+            ("Num 1", 0x4F, 0, 0x61, (2, 1)),
+            ("Num 2", 0x50, 0, 0x62, (2, 2)),
+            ("Num 3", 0x51, 0, 0x63, (2, 3)),
+            ("Num 0", 0x52, 0, 0x60, (3, 2)),
+            ("Num .", 0x53, 0, 0x6E, (3, 3)),
+        ]
+        for legend, sc, flags, vkey, want in cases:
+            kc = keycode_for(sc, flags, vkey)
+            with self.subTest(legend=legend, sc=hex(sc), kc=hex(kc)):
+                self.assertEqual(self.km.find_position(5, kc, 0), want)
+
+    def test_keypad_equal_reaches_no_keycode(self):
+        """The wide cap at the space position is KC_KP_EQUAL. Windows turns
+        its HID usage into nothing at all, so no make code maps to it and
+        only the matrix poll can highlight it (see POLL_ONLY_CODES)."""
+        from layerhud.device_worker import POLL_ONLY_CODES
+        self.assertIn(0x67, POLL_ONLY_CODES)          # KC_KP_EQUAL
+        self.assertIn(self.km.key_at(5, 3, 6).base, POLL_ONLY_CODES)
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows only")
