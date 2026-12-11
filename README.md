@@ -140,6 +140,12 @@ backup/               已废弃的自适应轮询策略（poll_policy.py）；�
 冻一次，任何轮询间隔都躲不掉，连 1 秒一次也会失败。不读矩阵的命令几乎不会
 触发。
 
+实际效果（屏幕录像，画面下方就是 LayerHUD 浮窗）：
+
+| 只按一次，却连出一串 | 按下了，字符却没出现 |
+| --- | --- |
+| ![只按一次被持续按下](docs/screenshots/bug_single_press_repeats.gif) | ![按下但吞字](docs/screenshots/bug_press_swallowed.gif) |
+
 完整的分级证据、按间隔的失败率、已排除的解释和对照上游固件的分析见
 [docs/firmware-issue.md](docs/firmware-issue.md)。已向商家反馈并提议固件侧
 方案（[docs/vendor-email.md](docs/vendor-email.md)）。

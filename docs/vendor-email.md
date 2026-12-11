@@ -83,10 +83,15 @@ Technical details, in case they're useful for your firmware team:
 | `docs/screenshots/layer4_fn.jpg` | 按住 Fn 键时弹出 Layer 4（USB/蓝牙/2.4G 模式与灯效键），MO(4) 键帽高亮 |
 | `docs/screenshots/layer2_lt.jpg` | 按住 LT2 切层键时弹出 Layer 2（数字符号层），按下的键蓝色高亮 |
 | `docs/screenshots/layer5_tg.jpg` | TG 切换后的 Layer 5（小键盘层），标题提示"已切换，再按一次关闭" |
+| `docs/screenshots/bug_single_press_repeats.gif` | 问题实拍：只按一次键，持续输出一长串字符 |
+| `docs/screenshots/bug_press_swallowed.gif` | 问题实拍：键已按下（浮窗已高亮），字符却没有出现 |
+
+两个 GIF 与正文"keystrokes are swallowed / one press turns into a string of
+repeated characters"两句话直接对应，建议一并附上（各约 250 KB）。
 
 ## 发送前待确认
 
 - 【Your name】署名
 - 【Purchase info, optional】购买信息（订单号/购买渠道，可不填）
 - "吞键、一按出一串字符"是按你的实际体验写的，确认符合经历
-- 三张附件均为浮窗界面截图，无个人信息
+- 三张 JPG 为浮窗界面截图、两个 GIF 为问题实拍，均无个人信息
