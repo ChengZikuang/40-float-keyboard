@@ -24,9 +24,9 @@
 
 | 项 | 值 |
 | --- | --- |
-| 键盘 | 某品牌三模 40% 键盘（型号略去——涉及厂商隐私；USB 序列号为 Vial 固件的公共标识，不含个体信息；个体 UID 已略去） |
+| 键盘 | 某品牌三模 40% 键盘（型号略去——涉及厂商隐私；USB 序列号为 Vial 固件的公共标识，所有 Vial 键盘相同，不含个体信息；个体 UID 已略去） |
 | VID:PID | 略去（涉及厂商隐私；本报告的协议分析与 VID:PID 无关） |
-| 内嵌 Vial 定义 | 名称略，lighting `vialrgb`，矩阵 4×12，6 层；customKeycodes 含 2.4G/BLE1-3/USB 模式切换（三模机型） |
+| 内嵌 Vial 定义 | lighting `vialrgb`，矩阵 4×12，6 层；customKeycodes 含 2.4G/BLE1-3/USB 模式切换（三模机型） |
 | 同机其他接口 | 一个 2.4G 无线接收器（键盘走 USB 时不应答） |
 | 主机 | Windows 10.0.26200 x64 |
 | 访问方式 | Python + hidapi 0.16.0；标准 32 字节报文（报告 ID 0x00 前缀），与官方 Vial GUI 的封包一致（`MSG_LEN=32`） |

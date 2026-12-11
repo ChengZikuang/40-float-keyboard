@@ -57,30 +57,4 @@ Thanks a lot for your time — and for a great keyboard.
 
 Best regards,
 【Your name】
-【Purchase info, optional】
-
----
-
-Technical details, in case they're useful for your firmware team:
-
-- Keyboard: the 40% model I bought from you, used over USB. The
-  tool talks to the Vial raw HID interface (usage page 0xFF60, usage 0x61)
-  with standard 32-byte reports.
-- It only reads the switch matrix, using the standard VIA command
-  id_switch_matrix_state (02 03). It never writes the keymap or the EEPROM.
-- With a 100 ms poll interval, about 1.5% of the requests went unanswered
-  over one long session; at its worst the keyboard went silent every few
-  seconds. Each episode lasts about a second, and the first one I logged
-  happened while no key was pressed.
-- Requests that don't read the matrix almost never trigger this; reading the
-  matrix does.
-
----
-
-## 发送前待确认
-
-- 【Your name】署名
-- 【Purchase info, optional】购买信息（订单号/购买渠道，可不填）
-- "吞键、一按出一串字符"是按你的实际体验写的，确认符合经历
-- 邮件不带附件，正文中给的是 GitHub 仓库地址（公开）：README 里有浮窗
-  截图和两段问题录像（吞字、连打），发送前到仓库页面过目一遍
+【Purchase info】

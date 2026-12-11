@@ -5,6 +5,8 @@ flags Windows auto-repeats (a down without an intervening up). Used to
 verify whether LayerHUD's polling still disturbs typing.
 
 Usage: python -I tools/keytrace.py [--seconds 60] [--csv out.csv]
+       [--vid VID_1234]  tag only devices whose raw-input name contains
+       this string; without it every keyboard is tagged kb1, kb2, ...
 Ctrl+C stops early; a summary prints at the end.
 """
 
@@ -26,7 +28,7 @@ HID_USAGE_GENERIC_KEYBOARD = 6
 WM_DESTROY = 0x0002
 WM_QUIT = 0x0012
 
-OUR_VID = None
+OUR_VID = None   # set from --vid
 
 
 class RAWINPUTHEADER(ctypes.Structure):
