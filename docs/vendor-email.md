@@ -1,7 +1,7 @@
 # 邮件草稿：发给键盘商家（邮箱见通讯录，此处不写）
 
 > 状态：正文定稿。待填：署名、（可选）购买信息。
-> 附件：`docs/screenshots/` 下的三张截图，发送时记得附上。
+> 不带附件：正文里直接给 GitHub 地址，截图和问题录像都在仓库 README 里。
 
 ---
 
@@ -19,8 +19,9 @@ memorizing which key does what on each one, and there was nothing else to
 help with that. So I wrote a small Windows tool. The idea is simple: whenever
 you switch layers, a floating on-screen keyboard appears showing the layout
 from your own layout file (.json), so a newcomer can see at a glance what
-each key does on the current layer. I've attached a few screenshots so you
-can see the effect I'm after.
+each key does on the current layer. The project is on GitHub, with
+screenshots and short screen recordings of the effect (and of the problems
+below): https://github.com/ChengZikuang/40-float-keyboard
 
 Getting it to work turned out to be harder than I expected, and that's what
 I'm writing about.
@@ -49,8 +50,8 @@ ask: does that sound feasible, perhaps as an opt-in option? Is there already
 a recommended way for software on the PC to be told when the layer changes?
 Or a better idea altogether? I'd really appreciate any feedback.
 
-I'm happy to share my tool's logs or a small test script if that helps, and
-I'd be glad to try out a firmware build.
+I'm happy to share logs, a small test script, or anything else that helps,
+and I'd be glad to try out a firmware build.
 
 Thanks a lot for your time — and for a great keyboard.
 
@@ -76,22 +77,10 @@ Technical details, in case they're useful for your firmware team:
 
 ---
 
-## 附件清单（发送前核对）
-
-| 文件 | 内容 |
-| --- | --- |
-| `docs/screenshots/layer4_fn.jpg` | 按住 Fn 键时弹出 Layer 4（USB/蓝牙/2.4G 模式与灯效键），MO(4) 键帽高亮 |
-| `docs/screenshots/layer2_lt.jpg` | 按住 LT2 切层键时弹出 Layer 2（数字符号层），按下的键蓝色高亮 |
-| `docs/screenshots/layer5_tg.jpg` | TG 切换后的 Layer 5（小键盘层），标题提示"已切换，再按一次关闭" |
-| `docs/screenshots/bug_single_press_repeats.gif` | 问题实拍：只按一次键，持续输出一长串字符 |
-| `docs/screenshots/bug_press_swallowed.gif` | 问题实拍：键已按下（浮窗已高亮），字符却没有出现 |
-
-两个 GIF 与正文"keystrokes are swallowed / one press turns into a string of
-repeated characters"两句话直接对应，建议一并附上（各约 250 KB）。
-
 ## 发送前待确认
 
 - 【Your name】署名
 - 【Purchase info, optional】购买信息（订单号/购买渠道，可不填）
 - "吞键、一按出一串字符"是按你的实际体验写的，确认符合经历
-- 三张 JPG 为浮窗界面截图、两个 GIF 为问题实拍，均无个人信息
+- 邮件不带附件，正文中给的是 GitHub 仓库地址（公开）：README 里有浮窗
+  截图和两段问题录像（吞字、连打），发送前到仓库页面过目一遍
