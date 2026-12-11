@@ -6,12 +6,8 @@ __pycache__/
 # virtualenv
 .venv/
 
-# PyInstaller
+# PyInstaller intermediates
 build/
-dist/
-
-# packaged binaries
-*.exe
 
 # editors / OS
 .vscode/
