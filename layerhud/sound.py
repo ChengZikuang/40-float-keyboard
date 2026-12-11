@@ -34,8 +34,11 @@ import time
 
 try:
     import miniaudio
-except ImportError:                       # optional feature, never a hard dep
+except ImportError as _import_error:      # optional feature, never a hard dep
     miniaudio = None
+    IMPORT_ERROR = f"miniaudio import failed: {_import_error}"
+else:
+    IMPORT_ERROR = ""
 
 SAMPLE_FILE = "typewriter.mp3"
 RATE = 44100
@@ -221,6 +224,7 @@ class KeySounds:
         self._mixer = VoiceMixer(MAX_VOICES)
         self._base = None        # normalized stereo s16 array('h')
         self._variants = None
+        self._load_error = None  # why the sample is unusable, for the hint
         self._last_layer = -1e9  # monotonic time of the last layer-key sound
         if samples is not None:
             self._base = _normalize(array.array("h", samples))
@@ -230,8 +234,12 @@ class KeySounds:
                 try:
                     decoded = miniaudio.decode_file(path)
                     self._base = _normalize(decoded.samples)
-                except Exception:
-                    self._base = None
+                except Exception as e:
+                    self._load_error = f"decode failed: {e}"
+            else:
+                self._load_error = f"sample not found: {path or SAMPLE_FILE}"
+        else:
+            self._load_error = IMPORT_ERROR
 
     @property
     def available(self):
@@ -248,7 +256,8 @@ class KeySounds:
             self._stop_device()
             return None
         if self._base is None:
-            return "no audio decoder or sample"
+            reason = self._load_error or "no audio decoder or sample"
+            return f"audio load failed: {reason}"
         if self._variants is None:
             try:
                 self._variants = _render_variants(self._base)

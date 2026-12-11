@@ -127,12 +127,14 @@ class Controller(QObject):
         overlay.moved_by_user.connect(self._save_pos)
         overlay.unlock_requested.connect(self.request_unlock)
 
-    def _keylog(self, msg):
+    def _keylog(self, msg, force=False):
         """One line per passive key event, same file as the worker log.
         Diagnosing "the highlight does not match the key I pressed" needs
         the raw keycode Windows actually delivered, not just the visible
-        outcome - a wrong or missing highlight is otherwise invisible."""
-        if not _KEYTRACE:
+        outcome - a wrong or missing highlight is otherwise invisible.
+        Sound enable/disable is always logged (force) - the tray balloon
+        is gone in seconds, the failure is not reproducible afterwards."""
+        if not force and not _KEYTRACE:
             return
         now = datetime.now()
         line = f"{now:%Y-%m-%d %H:%M:%S}.{now.microsecond // 1000:03d} {msg}"
@@ -485,14 +487,17 @@ class Controller(QObject):
         if bool(on):
             error = self.sounds.set_enabled(True)
             if error is not None:
+                self._keylog(f"sound enable failed: {error}", force=True)
                 self.tray.hint(f"按键音效无法开启：{error}")
                 self.tray.set_sound(False)
                 self.settings.set("sound", False)
                 return
+            self._keylog("sound enabled", force=True)
             self.settings.set("sound", True)
         else:
             self.sounds.set_enabled(False)
             self.settings.set("sound", False)
+            self._keylog("sound disabled", force=True)
 
     def apply_sound_settings(self):
         """(Re)apply the persisted sound switch and volume."""

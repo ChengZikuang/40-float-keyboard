@@ -22,7 +22,10 @@ a = Analysis(
     pathex=[],
     binaries=[],
     datas=[("assets/typewriter.mp3", "assets")],
-    hiddenimports=["hid"],
+    # cffi is not imported by any analyzed code, but _miniaudio.pyd (cffi
+    # API mode) needs _cffi_backend at import time; without it the frozen
+    # exe fails `import miniaudio` and typing sounds stay unavailable
+    hiddenimports=["hid", "cffi", "_cffi_backend"],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

@@ -105,6 +105,7 @@ USB (Vial raw HID, usage 0xFF60/0x61)                     系统按键事件 (Ra
 - 按键音效（默认关）：每次按下播放一声打字音（内置 `assets/typewriter.mp3`，
   经随机音高/电平变体去重复感；层键来自轮询边沿，快速轻敲 LT 只响一声）。
   托盘开关 + 设置里调音量；无音频设备或库缺失时自动失效，不影响其它功能。
+  启停与失败原因写入日志；打包所需的 hiddenimports 见"运行方式"一节。
 - 解锁流程：识别 Vial 锁定状态，显示要按住的两个键，用户点击后才跑 5 秒
   倒计时；已解锁的键盘绝不补发解锁命令。
 - 防呆：单实例锁（重复启动直接退出）；备份 JSON 被外部改写时自动重新载入；
@@ -113,7 +114,7 @@ USB (Vial raw HID, usage 0xFF60/0x61)                     系统按键事件 (Ra
   USER 键等写法）、不抢焦点、可鼠标穿透、拖动标题栏记忆位置、淡入淡出、
   每显示器约束；右键浮窗弹出与托盘一致的菜单。
 - 诊断：托盘气泡、日志轮转、逐键追踪（默认关闭，见下）、单元测试覆盖协议/
-  引擎/监听/GUI（126 个用例，全部离线，不需要硬件）。
+  引擎/监听/GUI/音效（143 个用例，全部离线，不需要硬件）。
 
 ## 架构与模块
 
@@ -132,8 +133,9 @@ layerhud/
   tray.py             托盘菜单与气泡
   settings.py         设置持久化（%APPDATA%\LayerHUD\settings.json）
   settings_dialog.py  设置对话框
+  sound.py            按键音效（采样变体去重复感、拉模型混音、miniaudio 播放）
   app.py              Controller（信号接线）、HeadlessHarness、DemoPlayer、run
-tests/                单元测试（协议、解析、层引擎、几何、监听、离屏 GUI、端到端）
+tests/                单元测试（协议、解析、层引擎、几何、监听、音效、离屏 GUI、端到端）
 tools/                诊断工具与键码表生成器（见下）
 docs/                 固件问题排查报告、给商家的邮件草稿、截图
 sample/               开发用的示例备份 JSON
@@ -251,7 +253,7 @@ backup/               已废弃的自适应轮询策略（poll_policy.py）；�
 ```bash
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
-# 单元测试（协议/引擎/监听/GUI/端到端，126 个用例，全部离线，不需要硬件）
+# 单元测试（协议/引擎/监听/GUI/音效/端到端，143 个用例，全部离线，不需要硬件）
 .venv\Scripts\python -m unittest discover -s tests
 # 离屏截图（不连键盘）；--geometry device 使用缓存的键盘定义（真实键宽）
 .venv\Scripts\python -m layerhud --screenshot out.png --layer 2 --geometry device
@@ -264,6 +266,13 @@ build.bat   # 产物 dist\LayerHUD.exe
 命令行参数：`--json <备份>`（等同首次选择，会记住）、`--screenshot`、
 `--layer`、`--geometry grid|device`、`--pressed "行:列,…"`（截图里模拟按下）、
 `--demo`。
+
+打包注意：`LayerHUD.spec` 的 `hiddenimports` 里 `cffi` / `_cffi_backend`
+是按键音效所依赖的 miniaudio（cffi 扩展）必需的——源码没有任何地方静态
+`import cffi`，漏掉它们会让 exe 里 `import miniaudio` 静默失败，音效提示
+"no audio decoder or sample"（2026-12-11 踩过）。给可选功能加依赖后，用
+`pyi-archive_viewer -l dist\LayerHUD.exe` 核对二进制是否真的进包；纯 Python
+模块在 PYZ 里，TOC 只列二进制扩展。
 
 诊断工具（`tools/`）：
 
@@ -292,7 +301,8 @@ build.bat   # 产物 dist\LayerHUD.exe
 "未找到键盘"的判空位置不对。这两个小毛病尚未修，不影响主程序。
 
 日志在 `%APPDATA%\LayerHUD\layerhud.log`（超过 512KB 轮转），记录连接、锁定状态
-变化、切层和通信异常。逐键记录（每个按键的原始键码、扫描码和高亮去向）默认
+变化、切层和通信异常，以及按键音效的启用/关闭/失败原因（音效失败时气泡转瞬
+即逝，日志是唯一留痕）。逐键记录（每个按键的原始键码、扫描码和高亮去向）默认
 关闭——那等于记录用户敲过的每个键；设环境变量 `LAYERHUD_KEYTRACE=1` 再启动
 才会写入，排查"高亮和按的键对不上"时用。
 
@@ -320,6 +330,11 @@ build.bat   # 产物 dist\LayerHUD.exe
   会高亮，但固件自己按住的修饰键（如 mod-tap 粘出的 shift）没有按键事件，
   不会高亮；媒体/鼠标键不高亮；且它监听的是 Windows 收到的所有键盘，不区分
   是不是这把 40% 键盘。
+- 按键音效继承被动路径的视野：只响 Windows 收到的键，且**所有键盘都响**
+  （笔记本内置键盘按下去也会响，不分设备）；层键那一声来自轮询边沿，轻敲
+  整个落在两次轮询之间时无声（此时固件若补发空格，空格声正常）；被固件冻结
+  吞掉的键不会响（键没到 Windows，程序无从得知）。逐键发声延迟未实测，
+  设计为一次信号跳转 + 30 ms 回调缓冲。
 - 层逻辑按 QMK 默认行为复现，`OSL` / `LM` / `TT` 未在这把键盘上逐一验证；
   不支持 layer-lock、tri-layer、swap-hands、tap-dance、combos。
 
@@ -332,6 +347,9 @@ build.bat   # 产物 dist\LayerHUD.exe
   都会错（层键不受影响；未实机验证）。
 - 解锁倒计时的轮询间隔是 100 ms，与固件判定阈值（`timer_elapsed > 100`）
   相同、余量为零；官方 Vial 用 200 ms。理论上可能因一次请求晚到而重置倒计时。
+- `assets/typewriter.mp3` 授权不明：内嵌 XMP 显示 2016-05-07 由 Adobe
+  Audition CC 2015（Macintosh）保存，早于本项目十年，仓库里没有授权记录。
+  公开发布视频或分发 exe 前应替换为自有采样（顺带更贴近真实键盘音色）。
 - 无应用图标和版本资源；`requirements.txt` 未锁版本；`qmk_codes_data.py` 由
   QMK 头文件生成（GPL-2.0-or-later），本仓库尚未声明自己的许可证。
 
@@ -339,7 +357,7 @@ build.bat   # 产物 dist\LayerHUD.exe
 
 | 路径 | 内容 |
 | --- | --- |
-| `dist\LayerHUD.exe` | 打包产物（PyInstaller one-file，隐藏导入 `hid`） |
+| `dist\LayerHUD.exe` | 打包产物（PyInstaller one-file，隐藏导入 `hid` / `cffi`，内嵌音效采样） |
 | `%APPDATA%\LayerHUD\settings.json` | 设置（轮询间隔、缩放、不透明度、位置、uid…） |
 | `%APPDATA%\LayerHUD\layerhud.log(.old)` | 日志（512 KB 轮转） |
 | `%APPDATA%\LayerHUD\cache\def_<uid>.json` | 键盘内嵌定义缓存（真实键宽） |
@@ -351,4 +369,6 @@ build.bat   # 产物 dist\LayerHUD.exe
 
 本项目代码以 [GPL-2.0](LICENSE) 发布。`layerhud/qmk_codes_data.py` 的数值键码表
 由 QMK 的头文件生成（QMK 固件为 GPL-2.0+，见 `tools/gen_qmk_codes.py`），随本项目
-一并按 GPL-2.0 分发。
+一并按 GPL-2.0 分发。按键音效依赖的 `miniaudio`（PyPI 包，含捆绑的 miniaudio C
+库与解码器）为 MIT 许可。`assets/typewriter.mp3` 来源与授权未明（见"已知问题
+与缺陷"），分发前需处理。
