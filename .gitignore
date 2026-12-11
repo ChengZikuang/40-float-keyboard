@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# virtualenv
+.venv/
+
+# PyInstaller
+build/
+dist/
+
+# packaged binaries
+*.exe
+
+# editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
