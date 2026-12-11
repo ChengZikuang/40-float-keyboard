@@ -310,6 +310,52 @@ class TestController(unittest.TestCase):
         ctrl.on_passive_key(0x2C, 0, 0, False)
         self.assertEqual(ctrl._passive_pressed, set())
 
+    def test_passive_modifier_key_highlights_its_cap(self):
+        """Regression: modifier key events were swallowed twice - the
+        listener updated its mods mask but never emitted, and the controller
+        dropped anything outside the basic 0x04-0x73 - so a pressed shift
+        never highlighted. A physical modifier must highlight like any
+        other key."""
+        ctrl, overlay, _, _, _ = self.make(hidden=True)
+        ctrl.on_passive_key(0xE1, 0x02, 0x02, True)       # KC_LSFT -> (2,0)
+        self.assertIn((2, 0), overlay.pressed)
+        ctrl.on_passive_key(0xE1, 0, 0, False)
+        self.assertNotIn((2, 0), overlay.pressed)
+        ctrl.on_passive_key(0xE5, 0x20, 0x20, True)       # KC_RSFT -> (1,11)
+        self.assertIn((1, 11), overlay.pressed)
+        ctrl.on_passive_key(0xE5, 0, 0, False)
+        self.assertNotIn((1, 11), overlay.pressed)
+
+    def test_passive_modifier_does_not_settle_a_pending_tap_hold(self):
+        """A physical modifier press is not proof the firmware switched
+        layers (a held shift is ordinary typing): the cap highlights, but a
+        pending tap-hold must stay pending."""
+        ctrl, overlay, _, _, engine = self.make(hidden=True)
+        ctrl.worker = FakeWorker()
+        engine.on_press(3, 3)                          # LT2 held, pending
+        ctrl.on_passive_key(0xE1, 0x02, 0x02, True)    # KC_LSFT -> (2,0)
+        self.assertIn((2, 0), overlay.pressed)
+        self.assertEqual(ctrl.worker.force_settles, 0)
+        ctrl.on_passive_key(0xE1, 0, 0, False)
+        self.assertNotIn((2, 0), overlay.pressed)
+
+    def test_passive_modifier_infers_across_layers_without_settling(self):
+        """Shift not declared on the shown layer: the inference finds the
+        cap that sends it and highlights it, but never force-settles."""
+        ctrl, overlay, _, _, engine = self.make(hidden=True)
+        ctrl.worker = FakeWorker()
+        grid = [[[None] * 12 for _ in range(4)] for _ in range(2)]
+        grid[0][2][0] = 0xE1                 # KC_LSHIFT only on layer 0
+        grid[1] = [[1] * 12 for _ in range(4)]        # shown layer: all TRNS
+        ctrl.keymap = Keymap.from_values(grid)
+        ctrl.set_visual(1, frozenset(), frozenset(), [], False, {})
+        engine.on_press(3, 3)                          # LT2 held, pending
+        ctrl.on_passive_key(0xE1, 0x02, 0x02, True)
+        self.assertEqual(ctrl.worker.force_settles, 0)
+        self.assertIn((2, 0), overlay.pressed)
+        ctrl.on_passive_key(0xE1, 0, 0, False)
+        self.assertNotIn((2, 0), overlay.pressed)
+
     def test_mismatch_is_reported(self):
         ctrl, overlay, tray, _, _ = self.make()
         grid = [[[k.value if k.valid else None for k in row]

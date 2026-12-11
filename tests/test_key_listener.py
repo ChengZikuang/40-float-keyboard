@@ -12,8 +12,8 @@ import os
 import sys
 import unittest
 
-from layerhud.key_listener import (SC_DUAL, SC_TO_KC, SC_TO_KC_EXT,
-                                   keycode_for)
+from layerhud.key_listener import (MOD_MAKE_KC, SC_DUAL, SC_TO_KC,
+                                   SC_TO_KC_EXT, keycode_for)
 from layerhud.app import load_keymap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -88,6 +88,34 @@ class TestKeycodeFor(unittest.TestCase):
     def test_unknown_make_codes_are_dropped(self):
         self.assertIsNone(keycode_for(0x00, 0, 0x00))
         self.assertIsNone(keycode_for(0x63, 0, 0x00))
+
+    def test_modifier_make_codes_map_to_qmk_modifier_keycodes(self):
+        """Every modifier key must carry the QMK basic modifier keycode
+        (KC_LCTL..KC_RGUI, 0xE0-0xE7), keyed on the make code + E0 flag and
+        never on the VKey: injected input and some drivers report the
+        generic VK_SHIFT/VK_CONTROL/VK_MENU (0x10/0x11/0x12) for both
+        sides, where only the make code tells left from right."""
+        self.assertEqual(sorted(MOD_MAKE_KC.values()), list(range(0xE0, 0xE8)))
+        self.assertEqual(len({pair for pair in MOD_MAKE_KC}), 8)
+        # the physical identities: left and right are told apart by the
+        # make code (shift) or the E0 flag (ctrl / alt / gui)
+        self.assertEqual(MOD_MAKE_KC[(0x2A, False)], 0xE1)   # LShift
+        self.assertEqual(MOD_MAKE_KC[(0x36, False)], 0xE5)   # RShift
+        self.assertEqual(MOD_MAKE_KC[(0x1D, False)], 0xE0)   # LCtrl
+        self.assertEqual(MOD_MAKE_KC[(0x1D, True)], 0xE4)    # RCtrl (E0)
+        self.assertEqual(MOD_MAKE_KC[(0x38, True)], 0xE6)    # RAlt (E0)
+        self.assertEqual(MOD_MAKE_KC[(0x5C, True)], 0xE7)    # RGui (E0)
+
+    def test_modifier_make_codes_never_collide_with_normal_keys(self):
+        """The modifier make codes must not sit in the normal-key tables:
+        they share the pressed-set's identity, so a collision would make a
+        modifier swallow a normal key's press as its auto-repeat."""
+        for mk, ext in MOD_MAKE_KC:
+            table = SC_TO_KC_EXT if ext else SC_TO_KC
+            self.assertNotIn(mk, table,
+                             f"make code {mk:#04x} (E0={ext}) collides")
+            if not ext:
+                self.assertNotIn(mk, SC_DUAL)
 
     def test_every_table_value_is_a_basic_keycode(self):
         tables = (("SC_TO_KC", SC_TO_KC), ("SC_TO_KC_EXT", SC_TO_KC_EXT))

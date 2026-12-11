@@ -158,15 +158,22 @@ def keycode_for(make_code, flags, vkey):
     return dual[1] if vkey in NUMPAD_VKS else dual[0]
 
 
-# Virtual-key -> QMK 8-bit modifier bit (L: 0x01/02/04/08, R: 0x10/20/40/80)
-VK_MODS = {0xA2: 0x01, 0xA0: 0x02, 0xA4: 0x04, 0x5B: 0x08,
-           0xA3: 0x10, 0xA1: 0x20, 0xA5: 0x40, 0x5C: 0x80}
-
-# Virtual-key -> QMK basic modifier keycode (KC_LCTL..KC_RGUI, 0xE0-0xE7):
-# the same physical keys as VK_MODS, but emitted as keycodes so the passive
-# path can highlight the modifier cap like any other key.
-VK_MOD_KC = {0xA2: 0xE0, 0xA0: 0xE1, 0xA4: 0xE2, 0x5B: 0xE3,
-             0xA3: 0xE4, 0xA1: 0xE5, 0xA5: 0xE6, 0x5C: 0xE7}
+# PS/2 set-1 make code (plus the E0 flag) -> QMK basic modifier keycode
+# (KC_LCTL..KC_RGUI, 0xE0-0xE7). Keyed on the make code, not the virtual
+# key: real hardware reports the left/right VKs (VK_LSHIFT 0xA0 ...), but
+# injected input and some drivers report the generic VK_SHIFT / VK_CONTROL
+# / VK_MENU (0x10 / 0x11 / 0x12) for both sides - only the make code tells
+# them apart. These are the same identities the pressed-set uses.
+MOD_MAKE_KC = {
+    (0x1D, False): 0xE0,      # LCtrl
+    (0x2A, False): 0xE1,      # LShift
+    (0x38, False): 0xE2,      # LAlt
+    (0x5B, True): 0xE3,       # LGui (E0-prefixed)
+    (0x1D, True): 0xE4,       # RCtrl (E0-prefixed)
+    (0x36, False): 0xE5,      # RShift
+    (0x38, True): 0xE6,       # RAlt (E0-prefixed)
+    (0x5C, True): 0xE7,       # RGui (E0-prefixed)
+}
 
 
 class RawKeyListener(QThread):
@@ -271,23 +278,28 @@ class RawKeyListener(QThread):
             return
         kb = data.keyboard
         down = not (kb.Flags & RI_KEY_BREAK)
-        mods_bit = VK_MODS.get(kb.VKey)
-        if mods_bit:                                          # a modifier
-            key_id = (kb.MakeCode, kb.Flags & RI_KEY_E0)
+        ext = bool(kb.Flags & RI_KEY_E0)
+        # a modifier by make code (never by VKey - see MOD_MAKE_KC); the
+        # E1 Pause sequence reports make code 0x1D and must not pass for
+        # LCtrl
+        mod_kc = None if kb.Flags & RI_KEY_E1 \
+            else MOD_MAKE_KC.get((kb.MakeCode, ext))
+        if mod_kc is not None:                                # a modifier
+            key_id = (kb.MakeCode, ext)
             if down:
                 if key_id in self._down:
                     return                                    # auto-repeat
                 self._down.add(key_id)
-                self._mods |= mods_bit
+                self._mods |= 1 << (mod_kc - 0xE0)
             elif key_id in self._down:
                 self._down.discard(key_id)
-                self._mods &= ~mods_bit
+                self._mods &= ~(1 << (mod_kc - 0xE0))
             else:
                 return                                        # stray up
             # emitted like any key so the overlay highlights the modifier
             # cap; report from Windows so a firmware-held shift still shows
             report = self._report_mods()
-            self.sigKey.emit(VK_MOD_KC[kb.VKey], report, self._mods, down,
+            self.sigKey.emit(mod_kc, report, self._mods, down,
                              kb.MakeCode, kb.Flags)
             return
         kc = keycode_for(kb.MakeCode, kb.Flags, kb.VKey)
