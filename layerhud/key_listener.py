@@ -2,9 +2,10 @@
 
 A thread with a message-only window receives every key transition Windows
 gets from any keyboard and emits it as (qmk_keycode, qmk_mods, down). No
-request is ever sent to the keyboard - this is the receiving half of the
-hybrid mode: the matrix polls watch only the layer keys, this listener
-provides the pressed keys for highlighting.
+request is ever sent to the keyboard - this listener is the passive mode's
+only source: the layer signal keys the firmware holds (KC_F13..KC_F20)
+switch the layer, every other key is highlighted as it arrives. It is not
+running while matrix polling is on (the two modes never mix).
 
 The emitted keycode is QMK's numeric basic keycode (HID usage), `mods` the
 currently held modifiers as QMK's 8-bit bitmask (L: 0x01/02/04/08,
@@ -192,6 +193,14 @@ class RawKeyListener(QThread):
     # Without it the overlay would simply never highlight a normal key.
     sigFailed = Signal(str)
 
+    # The message-only window class is registered once per process and its
+    # window procedure is one process-wide ctypes callback that forwards to
+    # the ACTIVE listener - the mode switch stops one listener thread and
+    # starts a new one, and each new window must reach its own listener.
+    _class_registered = False
+    _active = None                   # the listener whose window is live
+    _wndproc_cb = None               # the WNDPROC object kept alive
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._hwnd = None
@@ -230,26 +239,34 @@ class RawKeyListener(QThread):
         user32.RegisterRawInputDevices.restype = w.BOOL
         kernel32.GetModuleHandleW.restype = w.HMODULE
 
-        proc = WNDPROC(self._wndproc)         # keep referenced
-        self._proc = proc
-        hinst = kernel32.GetModuleHandleW(None)
-        wc = WNDCLASSW()
-        wc.lpfnWndProc = proc
-        wc.lpszClassName = "LayerHUDKeyListener"
-        wc.hInstance = hinst
-        if not user32.RegisterClassW(ctypes.byref(wc)):
-            self.sigFailed.emit("RegisterClassW failed")
-            return
+        if RawKeyListener._wndproc_cb is None:
+            # The ctypes callback behind the window class is created once and
+            # is never dropped again: Windows keeps a pointer to it in the
+            # class, so it must outlive every listener - even one whose
+            # registration "failed" (the class may already exist).
+            RawKeyListener._wndproc_cb = WNDPROC(RawKeyListener._class_wndproc)
+        if not RawKeyListener._class_registered:
+            wc = WNDCLASSW()
+            wc.lpszClassName = "LayerHUDKeyListener"
+            wc.hInstance = kernel32.GetModuleHandleW(None)
+            wc.lpfnWndProc = RawKeyListener._wndproc_cb
+            if not user32.RegisterClassW(ctypes.byref(wc)):
+                self.sigFailed.emit("RegisterClassW failed")
+                return
+            RawKeyListener._class_registered = True
+        RawKeyListener._active = self
         hwnd = user32.CreateWindowExW(
-            0, wc.lpszClassName, "layerhud-keys", 0, 0, 0, 0, 0,
-            HWND_MESSAGE, None, hinst, None)
+            0, "LayerHUDKeyListener", "layerhud-keys", 0, 0, 0, 0, 0,
+            HWND_MESSAGE, None, kernel32.GetModuleHandleW(None), None)
         if not hwnd:
+            RawKeyListener._active = None
             self.sigFailed.emit("CreateWindowExW failed")
             return
         self._hwnd = hwnd
         rid = RAWINPUTDEVICE(1, 6, RIDEV_INPUTSINK, hwnd)   # keyboard
         if not user32.RegisterRawInputDevices(
                 ctypes.byref(rid), 1, ctypes.sizeof(RAWINPUTDEVICE)):
+            RawKeyListener._active = None
             self.sigFailed.emit("RegisterRawInputDevices failed")
             return
         msg = w.MSG()
@@ -260,11 +277,18 @@ class RawKeyListener(QThread):
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
         self._hwnd = None
+        if RawKeyListener._active is self:
+            RawKeyListener._active = None
 
-    def _wndproc(self, hwnd, msg, wparam, lparam):
+    @staticmethod
+    def _class_wndproc(hwnd, msg, wparam, lparam):
+        """The registered window procedure: hands WM_INPUT to whichever
+        listener is active (a module-level function object, so nothing bound
+        to one instance is ever dangling)."""
         try:
-            if msg == WM_INPUT:
-                self._on_input(lparam)
+            active = RawKeyListener._active
+            if msg == WM_INPUT and active is not None:
+                active._on_input(lparam)
         except Exception:                     # never raise inside a hook
             pass
         return user32.DefWindowProcW(hwnd, msg, wparam, lparam)

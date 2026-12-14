@@ -32,8 +32,7 @@ from datetime import datetime
 from PySide6.QtCore import QThread, Signal
 
 from . import keyboard_def
-from .keymap import (LAYER_KINDS, SETTING_TAPPING_TERM,  # noqa: F401
-                     SETTING_TAPPING_TOGGLE, Keymap)
+from .keymap import (SETTING_TAPPING_TERM, SETTING_TAPPING_TOGGLE, Keymap)
 from .vial_device import DeviceError, VialProtocol, enumerate_vial_paths
 
 STATE_DISCONNECTED = "disconnected"
@@ -78,7 +77,6 @@ class DeviceWorker(QThread):
         self._wake = threading.Event()       # idle loop: look at the flags
         self._reconnect = threading.Event()  # the user asked for one more try
         self._unlock_now = threading.Event() # the user asked for the countdown
-        self._force_settle = threading.Event()   # passive key: settle pending now
         self.in_session = False
         self.uid = 0
         self.errors = 0            # transactions without reply (diagnostics)
@@ -100,12 +98,6 @@ class DeviceWorker(QThread):
         """Ask for the unlock countdown (a click on the overlay, or the
         tray's "解锁键盘"). Does nothing unless the keyboard is locked."""
         self._unlock_now.set()
-
-    def force_settle(self):
-        """Settle a pending tap-hold key immediately (the passive listener
-        saw a key that only exists on another layer - the firmware has
-        already settled its tap-hold, our engine must follow)."""
-        self._force_settle.set()
 
     def configure(self, keymap, tapping_term, tapping_toggle):
         """Queue a new keymap / tap-hold timing; the thread applies it at a
@@ -453,19 +445,6 @@ class DeviceWorker(QThread):
                 if self._ready_payload is not None:
                     self.sigState.emit(STATE_READY, self._ready_payload)
                 next_poll = now
-            if self._force_settle.is_set():
-                self._force_settle.clear()
-                if self._engine.pending:
-                    for pos in list(self._engine.pending):
-                        self._engine._settle_hold(pos)
-                    sig = self._engine.changed_signature()
-                    if sig != last_sig:
-                        layer = sig[0]
-                        sources = self._engine.layer_sources(layer)
-                        self.sigVisual.emit(layer, sig[2], sig[3],
-                                            sources, layer in sig[5],
-                                            self._engine.source_keys(layer))
-                        last_sig = sig
             if now < next_poll:
                 self._wait(int((next_poll - now) * 1000))
                 continue
@@ -527,16 +506,15 @@ class DeviceWorker(QThread):
     def _apply_matrix(self, prev_rows, rows):
         """Diff matrix bitmasks into engine press/release events.
 
-        Hybrid mode: only layer keys (MO/LT/TG/...) are fed to the engine -
-        the matrix polls exist for them. Every other key reaches the program
-        through the passive key listener (key_listener.py), so the polls can
-        stay slow (they are what triggers the firmware freeze).
+        Every key the matrix shows goes to the engine: the layer keys for
+        the layer logic, the normal keys for the highlight. In this mode the
+        matrix is the only source - nothing is combined with the passive
+        key listener (key_listener.py), which runs in the passive mode only.
 
         Every physical change is logged: correlating the polled matrix
-        position with the keycode the passive path received is how a
-        keymap-vs-wiring mismatch ("I press 1 and it highlights 2") is
-        diagnosed - the keycode alone cannot show which physical key was
-        pressed, because USB keyboards report usages, not positions.
+        position with the key is how a keymap-vs-wiring mismatch ("I press
+        1 and it highlights 2") is diagnosed - the keycode alone cannot
+        show which physical key was pressed.
         """
         cols = self.keymap.cols
         stamp = time.monotonic()
@@ -551,8 +529,6 @@ class DeviceWorker(QThread):
                 pressed = bool(cur & bit)
                 if _KEYTRACE:
                     self._log(f"matrix {'P' if pressed else 'R'} [{r},{b}]")
-                if self.keymap.key_at(0, r, b).kind not in LAYER_KINDS:
-                    continue              # a normal key: the listener's job
                 if pressed:
                     self._engine.on_press(r, b)
                 else:

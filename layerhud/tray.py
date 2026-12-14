@@ -7,6 +7,7 @@ from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap, QPen
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 STATE_LABELS = {
+    "passive": "设备：纯被动监听（层信号键，不发送请求）",
     "disconnected": "设备：未连接（可点“连接键盘”重试）",
     "locked": "设备：已锁定（点一下浮窗，或点“解锁键盘”）",
     "unlocking": "设备：正在解锁…",
@@ -14,7 +15,8 @@ STATE_LABELS = {
     "sleep": "设备：休眠（悬浮显示已关闭，不发送请求）",
 }
 
-COLORS = {"ready": "#4c8bf5", "locked": "#e6b450", "unlocking": "#e6b450",
+COLORS = {"passive": "#4caf7d",
+          "ready": "#4c8bf5", "locked": "#e6b450", "unlocking": "#e6b450",
           "sleep": "#77777f"}
 
 
@@ -46,6 +48,7 @@ class Tray(QObject):
     click_through_toggled = Signal(bool)
     always_show_toggled = Signal(bool)
     live_toggled = Signal(bool)
+    poll_toggled = Signal(bool)
     sound_toggled = Signal(bool)
     quit_requested = Signal()
 
@@ -116,6 +119,18 @@ class Tray(QObject):
         self.act_live.toggled.connect(self.live_toggled)
         menu.addAction(self.act_live)
 
+        # the two modes never mix: this one reads layers and highlights from
+        # the keyboard's matrix (it sends requests); the default, passive
+        # mode only listens to the keys Windows receives
+        self.act_poll = QAction("矩阵轮询（原版固件）")
+        self.act_poll.setCheckable(True)
+        self.act_poll.setChecked(bool(settings.get("matrix_polling")))
+        self.act_poll.setToolTip("连接键盘并读取矩阵，用来显示层和按键高亮。\n"
+                                 "默认关闭：纯被动模式只监听按键事件，"
+                                 "不向键盘发送任何请求")
+        self.act_poll.toggled.connect(self.poll_toggled)
+        menu.addAction(self.act_poll)
+
         self.act_sound = QAction("按键音效（打字声）")
         self.act_sound.setCheckable(True)
         self.act_sound.setChecked(bool(settings.get("sound")))
@@ -156,6 +171,20 @@ class Tray(QObject):
 
     def set_live(self, on):
         self._set_checked(self.act_live, on)
+
+    def set_polling(self, on):
+        self._set_checked(self.act_poll, on)
+
+    def set_device_actions_enabled(self, on):
+        """Passive-only mode never talks to the keyboard, so the device
+        actions have nothing to act on."""
+        for action in (self.act_connect, self.act_unlock, self.act_live):
+            action.setEnabled(bool(on))
+
+    def set_sound_enabled(self, on):
+        """The typing sound comes from the passive key listener, which only
+        runs in the passive mode."""
+        self.act_sound.setEnabled(bool(on))
 
     def set_sound(self, on):
         self._set_checked(self.act_sound, on)

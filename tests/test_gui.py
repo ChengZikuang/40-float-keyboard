@@ -156,19 +156,21 @@ class FakeWorker(QObject):
         self.configured = []
         self.reconnects = 0
         self.unlock_requests = 0
-        self.force_settles = 0
 
     def start(self):
         pass
+
+    def stop(self):
+        pass
+
+    def wait(self, _ms):
+        return True
 
     def reconnect(self):
         self.reconnects += 1
 
     def request_unlock(self):
         self.unlock_requests += 1
-
-    def force_settle(self):
-        self.force_settles += 1
 
     def configure(self, keymap, term, toggle):
         self.configured.append((keymap, term, toggle))
@@ -277,26 +279,20 @@ class TestController(unittest.TestCase):
         self.assertNotIn((0, 8), overlay.pressed)
 
     def test_passive_key_on_a_pending_tap_hold_layer_infers_the_layer(self):
-        """The firmware settles a tap-hold the moment another key goes down,
-        so a keycode that matches nothing on the shown layer - while the
-        engine still has its tap-hold pending - means the layer has already
-        switched: highlight on the layer that explains the key and tell the
-        worker to settle at once."""
-        ctrl, overlay, _, _, engine = self.make(hidden=True)
-        ctrl.worker = FakeWorker()
-        engine.on_press(3, 3)                          # LT2 held, pending
+        """A keycode that matches nothing on the shown layer is highlighted
+        on the one layer that explains it (the firmware may have switched
+        before the signal key arrived)."""
+        ctrl, overlay, _, _, _ = self.make(hidden=True)
         ctrl.on_passive_key(0x26, 0x02, 0x00, True)          # shift+9: layer 2 only
-        self.assertEqual(ctrl.worker.force_settles, 1)
         self.assertIn((0, 7), overlay.pressed)
         ctrl.on_passive_key(0x26, 0x02, 0x00, False)
         self.assertNotIn((0, 7), overlay.pressed)
 
     def test_passive_ambiguous_key_does_not_infer(self):
-        ctrl, overlay, _, _, engine = self.make(hidden=True)
-        ctrl.worker = FakeWorker()
-        engine.on_press(3, 3)
-        ctrl.on_passive_key(0x2C, 0, 0, True)             # space: layer 0 has it
-        self.assertEqual(ctrl.worker.force_settles, 0)
+        """Space exists on the shown layer: no need to look elsewhere."""
+        ctrl, overlay, _, _, _ = self.make(hidden=True)
+        ctrl.on_passive_key(0x2C, 0, 0, True)
+        self.assertIn((3, 6), overlay.pressed)
 
     def test_passive_unknown_key_is_ignored(self):
         ctrl, overlay, _, _, _ = self.make(hidden=True)
@@ -326,32 +322,27 @@ class TestController(unittest.TestCase):
         ctrl.on_passive_key(0xE5, 0, 0, False)
         self.assertNotIn((1, 11), overlay.pressed)
 
-    def test_passive_modifier_does_not_settle_a_pending_tap_hold(self):
+    def test_passive_modifier_highlights_without_touching_the_layer(self):
         """A physical modifier press is not proof the firmware switched
-        layers (a held shift is ordinary typing): the cap highlights, but a
-        pending tap-hold must stay pending."""
-        ctrl, overlay, _, _, engine = self.make(hidden=True)
-        ctrl.worker = FakeWorker()
-        engine.on_press(3, 3)                          # LT2 held, pending
+        layers (a held shift is ordinary typing): the cap highlights, the
+        layer stays."""
+        ctrl, overlay, _, _, _ = self.make(hidden=True)
         ctrl.on_passive_key(0xE1, 0x02, 0x02, True)    # KC_LSFT -> (2,0)
         self.assertIn((2, 0), overlay.pressed)
-        self.assertEqual(ctrl.worker.force_settles, 0)
+        self.assertEqual(overlay.layer_no, 0)
         ctrl.on_passive_key(0xE1, 0, 0, False)
         self.assertNotIn((2, 0), overlay.pressed)
 
-    def test_passive_modifier_infers_across_layers_without_settling(self):
+    def test_passive_modifier_infers_across_layers(self):
         """Shift not declared on the shown layer: the inference finds the
-        cap that sends it and highlights it, but never force-settles."""
-        ctrl, overlay, _, _, engine = self.make(hidden=True)
-        ctrl.worker = FakeWorker()
+        cap that sends it and highlights it."""
+        ctrl, overlay, _, _, _ = self.make(hidden=True)
         grid = [[[None] * 12 for _ in range(4)] for _ in range(2)]
         grid[0][2][0] = 0xE1                 # KC_LSHIFT only on layer 0
         grid[1] = [[1] * 12 for _ in range(4)]        # shown layer: all TRNS
         ctrl.keymap = Keymap.from_values(grid)
         ctrl.set_visual(1, frozenset(), frozenset(), [], False, {})
-        engine.on_press(3, 3)                          # LT2 held, pending
         ctrl.on_passive_key(0xE1, 0x02, 0x02, True)
-        self.assertEqual(ctrl.worker.force_settles, 0)
         self.assertIn((2, 0), overlay.pressed)
         ctrl.on_passive_key(0xE1, 0, 0, False)
         self.assertNotIn((2, 0), overlay.pressed)
@@ -461,6 +452,263 @@ class TestController(unittest.TestCase):
         self.assertEqual(layer_label(keymap, 2, 0, 7)[:2], ("(", "LSft"))
 
 
+class SoundSpy:
+    """Record which sounds the controller asks for."""
+
+    def __init__(self):
+        self.keys = []
+        self.layers = 0
+
+    def play_keycode(self, kc):
+        self.keys.append(kc)
+
+    def play_layer_key(self):
+        self.layers += 1
+
+    def set_volume(self, _v):
+        pass
+
+    def set_enabled(self, _on):
+        return None
+
+    def close(self):
+        pass
+
+
+class PollWorkerFake(QObject):
+    """Just enough worker for set_matrix_polling / detach_worker."""
+
+    sigState = Signal(str, dict)
+    sigVisual = Signal(int, frozenset, frozenset, list, bool, object)
+    sigHint = Signal(str)
+    sigLive = Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        self.configured = []
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def wait(self, _ms):
+        return True
+
+    def reconnect(self):
+        pass
+
+    def request_unlock(self):
+        pass
+
+    def configure(self, keymap, term, toggle):
+        self.configured.append((keymap, term, toggle))
+
+
+class TestPassiveLayers(unittest.TestCase):
+    """Layers derived purely from the F13-F20 signal keys (no polls)."""
+
+    F13, F15, F16, F20 = 0x68, 0x6A, 0x6B, 0x6F
+
+    def make(self, **values):
+        settings = temp_settings(**values)
+        keymap = diy_keymap()
+        engine = LayerEngine(keymap)
+        overlay = Overlay(settings)
+        tray = Tray(settings)
+        tray.hint = Recorder()
+        controller = Controller(APP, settings, keymap, engine, overlay, tray)
+        controller.refresh_board()
+        controller.sounds = SoundSpy()
+        self.addCleanup(controller.shutdown)   # ends any thread a test started
+        return controller, overlay, tray, settings, engine
+
+    def test_f13_press_shows_layer2_and_release_returns(self):
+        ctrl, overlay, _, _, _ = self.make(hidden=False)
+        ctrl.on_passive_key(self.F13, 0, 0, True)
+        self.assertEqual(overlay.layer_no, 2)
+        self.assertIn("Layer 2", overlay.title)
+        self.assertIn("LT2(KC_SPACE)", overlay.title)
+        self.assertIn((3, 3), overlay.pressed)      # the layer key lights up
+        ctrl.on_passive_key(self.F13, 0, 0, False)
+        self.assertEqual(overlay.layer_no, 0)
+        self.assertEqual(overlay.pressed, set())
+        self.assertEqual(ctrl._sentinels, set())
+
+    def test_f16_behaves_like_a_toggle_layer_while_held(self):
+        """TG(5)'s sentinel keeps layer 5 up for as long as it is held -
+        hold and release are the firmware's business, not ours."""
+        ctrl, overlay, _, _, _ = self.make(hidden=False)
+        ctrl.on_passive_key(self.F16, 0, 0, True)
+        self.assertEqual(overlay.layer_no, 5)
+        self.assertIn("TG(5)", overlay.title)
+        self.assertIn((3, 10), overlay.pressed)
+        ctrl.on_passive_key(self.F16, 0, 0, False)
+        self.assertEqual(overlay.layer_no, 0)
+
+    def test_highest_signal_key_wins(self):
+        ctrl, overlay, _, _, _ = self.make(hidden=False)
+        ctrl.on_passive_key(self.F13, 0, 0, True)
+        ctrl.on_passive_key(self.F15, 0, 0, True)
+        self.assertEqual(overlay.layer_no, 4)
+        ctrl.on_passive_key(self.F15, 0, 0, False)
+        self.assertEqual(overlay.layer_no, 2)
+        ctrl.on_passive_key(self.F13, 0, 0, False)
+        self.assertEqual(overlay.layer_no, 0)
+
+    def test_signal_keys_are_not_typing(self):
+        """A signal key plays the layer sound only - it types nothing."""
+        ctrl, overlay, _, _, _ = self.make(hidden=False)
+        ctrl.on_passive_key(self.F13, 0, 0, True)
+        ctrl.on_passive_key(self.F13, 0, 0, False)
+        self.assertEqual(ctrl.sounds.keys, [])
+        self.assertEqual(ctrl.sounds.layers, 1)
+
+    def test_signal_key_beyond_the_keymap_is_ignored(self):
+        """The sample has 6 layers; F20 means layer 9 and must do nothing."""
+        ctrl, overlay, _, _, _ = self.make(hidden=False)
+        ctrl.on_passive_key(self.F20, 0, 0, True)
+        ctrl.on_passive_key(self.F20, 0, 0, False)
+        self.assertEqual(overlay.layer_no, 0)
+        self.assertEqual(ctrl.sounds.layers, 0)
+        self.assertEqual(ctrl.sounds.keys, [])
+
+    def test_no_layer_from_signal_keys_while_polling(self):
+        """Matrix polling is the only source in its mode: the listener is
+        off, and a key event arriving anyway switches no layer."""
+        ctrl, overlay, _, _, _ = self.make(hidden=False)
+        ctrl.worker = FakeWorker()
+        ctrl.on_passive_key(self.F13, 0, 0, True)
+        self.assertEqual(overlay.layer_no, 0)
+        self.assertEqual(ctrl._sentinels, set())
+
+    def test_polling_stops_the_listener_and_passive_restarts_it(self):
+        """The two modes never mix: turning polling on stops the passive
+        listener (and drops what it highlighted), turning it off starts a
+        fresh one - a stopped listener thread cannot be reused."""
+        from layerhud.key_listener import RawKeyListener
+
+        ctrl, overlay, _, _, _ = self.make(hidden=False)
+        ctrl.start_listener()
+        first = ctrl._listener
+        self.assertIsInstance(first, RawKeyListener)
+        self.assertTrue(self._running(first))
+        self.assertTrue(ctrl.tray.act_sound.isEnabled())
+        ctrl.on_passive_key(0x14, 0, 0, True)             # Q highlighted
+        self.assertIn((0, 1), overlay.pressed)
+
+        ctrl.make_worker = PollWorkerFake
+        ctrl.set_matrix_polling(True)
+        self.assertIsNone(ctrl._listener)
+        self.assertFalse(self._running(first))
+        self.assertEqual(overlay.pressed, set())        # its highlight is gone
+        self.assertEqual(ctrl._passive_pressed, set())
+        self.assertFalse(ctrl.tray.act_sound.isEnabled())   # no listener, no sound
+
+        ctrl.set_matrix_polling(False)
+        second = ctrl._listener
+        self.assertIsNotNone(second)
+        self.assertIsNot(second, first)                 # a new thread
+        self.assertTrue(self._running(second))
+        self.assertTrue(ctrl.tray.act_sound.isEnabled())    # and the sound is back
+        ctrl._stop_listener()
+        self.assertIsNone(ctrl._listener)
+        # both listener threads have ended before their objects go away
+        for listener in (first, second):
+            self.assertTrue(listener.wait(2000))
+            self.assertTrue(listener.isFinished())
+
+    def test_startup_in_passive_mode_starts_the_listener(self):
+        """The regression that froze layers: run() only asks
+        set_matrix_polling to apply the saved setting, and with polling off
+        that call used to skip start_listener because nothing "changed".
+        A plain re-apply of the default must leave a live listener, and a
+        second identical call must reuse it."""
+        from layerhud.key_listener import RawKeyListener
+
+        ctrl, _, _, _, _ = self.make(hidden=False)
+        ctrl.set_matrix_polling(False)          # what run() does at startup
+        first = ctrl._listener
+        self.assertIsInstance(first, RawKeyListener)
+        self.assertTrue(self._running(first))
+        ctrl.set_matrix_polling(False)          # same setting again
+        self.assertIs(ctrl._listener, first)    # idempotent, not restarted
+        first.stop()
+        self.assertTrue(first.wait(2000))
+        ctrl._stop_listener()
+
+    @staticmethod
+    def _running(listener):
+        """Wait until the listener's window exists: stop() ends the thread
+        by posting WM_QUIT to that window, so a stop issued before it is
+        there would leave the thread waiting in GetMessageW forever."""
+        end = time.monotonic() + 3.0
+        while time.monotonic() < end:
+            if listener._hwnd is not None and listener.isRunning():
+                return True
+            time.sleep(0.01)
+        return listener.isRunning()
+
+    def test_matrix_polling_defaults_to_off(self):
+        _, _, tray, settings, _ = self.make()
+        self.assertFalse(settings.get("matrix_polling"))
+        self.assertFalse(tray.act_poll.isChecked())
+        self.assertTrue(tray.act_connect.isEnabled())
+        ctrl, _, tray, settings, _ = self.make()               # noqa: F841
+        ctrl.set_matrix_polling(False)
+        self.assertFalse(tray.act_poll.isChecked())
+        self.assertFalse(tray.act_connect.isEnabled())
+
+    def test_polling_switch_attaches_and_detaches(self):
+        ctrl, overlay, tray, _, _ = self.make(hidden=False)
+        ctrl.on_passive_key(self.F13, 0, 0, True)
+        self.assertEqual(overlay.layer_no, 2)
+        ctrl.make_worker = PollWorkerFake
+        ctrl.set_matrix_polling(True)
+        self.assertIsInstance(ctrl.worker, PollWorkerFake)
+        self.assertTrue(tray.act_poll.isChecked())
+        self.assertTrue(tray.act_connect.isEnabled())
+        ctrl.set_matrix_polling(False)
+        self.assertIsNone(ctrl.worker)
+        self.assertFalse(tray.act_poll.isChecked())
+        self.assertEqual(overlay.layer_no, 0)      # polls off: passive again
+        self.assertEqual(tray.status_action.text(),
+                         "设备：纯被动监听（层信号键，不发送请求）")
+
+    def test_keymap_reload_retitles_held_sentinels(self):
+        """Importing a new layout of the same keyboard updates the title
+        and highlight while a signal key is held."""
+        import json
+        ctrl, overlay, _, _, _ = self.make(hidden=False)
+        ctrl.on_passive_key(self.F13, 0, 0, True)
+        self.assertIn("LT2(KC_SPACE)", overlay.title)
+        with open(DIY, encoding="utf-8") as f:
+            data = json.load(f)
+        data["layout"][0][3][3] = "MO(2)"              # the layer 2 entry key
+        km2 = Keymap.from_backup(data)
+        ctrl.use_keymap(km2)
+        self.assertIn("MO(2)", overlay.title)
+        self.assertIn((3, 3), overlay.pressed)
+
+    def test_other_keyboard_file_quits_with_a_hint(self):
+        """Passive mode has no device to correct another keyboard's device
+        context, so it refuses the file and asks for a restart."""
+        import copy
+        import json
+        ctrl, overlay, tray, _, _ = self.make(hidden=False)
+        original = ctrl.keymap
+        ctrl.on_passive_key(self.F13, 0, 0, True)
+        with open(DIY, encoding="utf-8") as f:
+            data = json.load(f)
+        data["uid"] = 12345
+        km2 = Keymap.from_backup(copy.deepcopy(data))
+        ctrl.use_keymap(km2)
+        self.assertIs(ctrl.keymap, original)           # file not applied
+        self.assertEqual(overlay.layer_no, 2)          # view untouched
+        self.assertTrue(any("另一块键盘" in call[0] for call in tray.hint.calls))
+
+
 class TestWorkerEndToEnd(unittest.TestCase):
     """Drive the real worker thread with a simulated keyboard."""
 
@@ -476,6 +724,7 @@ class TestWorkerEndToEnd(unittest.TestCase):
         self.hid = FakeHid(keymap={(0, 3, 3): 0x422C, (0, 3, 9): 0x5224,
                                     (0, 3, 10): 0x5265})
         self.states, self.visuals, self.hints, self.lives = [], [], [], []
+        self.pressed_sets = []                  # highlighted positions per visual
         self.enum_calls = []                    # every look for the keyboard
         self._old = DeviceWorker._open_path
         DeviceWorker._open_path = staticmethod(lambda path: self.hid)
@@ -489,7 +738,9 @@ class TestWorkerEndToEnd(unittest.TestCase):
         self.worker.sigState.connect(
             lambda code, payload: self.states.append(code), Qt.DirectConnection)
         self.worker.sigVisual.connect(
-            lambda *a: self.visuals.append(a[0]), Qt.DirectConnection)
+            lambda *a: (self.visuals.append(a[0]),
+                        self.pressed_sets.append(frozenset(a[1]))),
+            Qt.DirectConnection)
         self.worker.sigHint.connect(self.hints.append, Qt.DirectConnection)
         self.worker.sigLive.connect(self.lives.append, Qt.DirectConnection)
 
@@ -564,19 +815,19 @@ class TestWorkerEndToEnd(unittest.TestCase):
         self.settings.set("poll_ms", 200)
         self.assertGreaterEqual(self.cadence(), 0.18)
 
-    def test_normal_keys_are_left_to_the_listener(self):
-        """Hybrid mode: the polls only feed layer keys to the engine; a
-        normal key's press/release arrives through the passive listener
-        instead, so pressing one must not touch the engine at all."""
+    def test_normal_keys_come_from_the_matrix(self):
+        """Matrix polling is the only source in its mode (no passive
+        listener): a normal key's press/release is read from the matrix and
+        highlighted, exactly like a layer key."""
         self.start_ready()
         self.assertTrue(self.wait_for(lambda: self.visuals))
         self.hid.matrix[0] = 1 << 1                    # (0,1) = KC_Q
-        time.sleep(0.4)
-        self.assertEqual(self.engine.pressed, {})
+        self.assertTrue(self.wait_for(
+            lambda: (0, 1) in (self.pressed_sets or [frozenset()])[-1]))
         self.hid.matrix[0] = 0
-        time.sleep(0.3)
-        self.assertEqual(self.engine.pressed, {})
-        self.hid.matrix[3] = 1 << 9                    # Fn = MO(4): watched
+        self.assertTrue(self.wait_for(
+            lambda: self.pressed_sets and (0, 1) not in self.pressed_sets[-1]))
+        self.hid.matrix[3] = 1 << 9                    # Fn = MO(4)
         self.assertTrue(self.wait_for(lambda: 4 in self.visuals))
         self.hid.matrix[3] = 0
         self.assertTrue(self.wait_for(lambda: self.visuals[-1] == 0))
@@ -731,6 +982,10 @@ class TestRawKeyListener(unittest.TestCase):
         from PySide6.QtCore import QCoreApplication
         from layerhud.key_listener import RawKeyListener
         app = QCoreApplication.instance()
+        # the window class is registered once per process; force this run
+        # down the registration path even if an earlier test did it already
+        registered = RawKeyListener._class_registered
+        RawKeyListener._class_registered = False
         listener = RawKeyListener()
         failures = []
         listener.sigFailed.connect(failures.append)
@@ -741,6 +996,7 @@ class TestRawKeyListener(unittest.TestCase):
             self.assertTrue(listener.wait(3000))    # run() returns early
         finally:
             ctypes.windll.user32.RegisterClassW = saved
+            RawKeyListener._class_registered = registered
         self.assertIsNone(listener._hwnd)
         for _ in range(50):                          # drain queued signal
             app.processEvents()

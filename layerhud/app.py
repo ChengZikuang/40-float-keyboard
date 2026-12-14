@@ -32,6 +32,15 @@ STATE_UNLOCKING = "unlocking"
 STATE_READY = "ready"
 STATE_SLEEP = "sleep"
 STATE_DISCONNECTED = "disconnected"
+STATE_PASSIVE = "passive"          # no device connection; layers from signal keys
+
+# Layer signal keys: a patched firmware holds KC_F13..KC_F20 while layer
+# 2..9 is active (one key per layer, highest active layer wins). Everything
+# passive - layer switching, title, highlight - is derived from these; the
+# layer-key positions to highlight are looked up in the keymap on display.
+SENTINEL_BASE_KC = 0x68            # KC_F13
+SENTINEL_BASE_LAYER = 2
+SENTINEL_COUNT = 8                 # F13..F20 -> layers 2..9
 
 # Per-keystroke trace logging is off by default (it logs every key the
 # user presses); set LAYERHUD_KEYTRACE=1 to enable it while debugging.
@@ -106,6 +115,7 @@ class Controller(QObject):
         self.overlay = overlay
         self.tray = tray
         self.worker = None
+        self.make_worker = None       # factory for the polling thread; run() injects it
         self.sounds = sounds if sounds is not None else KeySounds()
         self.definition = None        # keyboard definition json
         self.device_geometry = None   # BoardGeometry from the definition
@@ -116,6 +126,9 @@ class Controller(QObject):
         self._locked_hinted = False   # one balloon per lock episode
         self._listener = None         # RawKeyListener, set by run()
         self._passive_pressed = set()  # positions from the key listener
+        self._sentinels = set()       # signal keycodes (F13..F20) currently held
+        self._sentinel_visual = None  # last (layer, sources) shown for them
+        self._file_uid = keymap.uid if keymap is not None else 0
         self._engine_pressed = frozenset()   # layer keys the polls reported
         self._vis = None              # last worker visual, for re-rendering
         self._dismissed = False      # closed with the X button for this state
@@ -221,6 +234,50 @@ class Controller(QObject):
         self.push_config()
         worker.start()
 
+    def detach_worker(self):
+        """Stop and forget the polling thread (back to passive-only)."""
+        worker, self.worker = self.worker, None
+        if worker is None:
+            return
+        worker.stop()
+        worker.wait(2000)
+        self.engine.reset()           # polls may have left keys "held"
+        self._vis = None
+        self._sources = None
+        self._engine_pressed = frozenset()
+        self.source_keys = {}
+        self.tray.set_note("")
+        self.tray.set_state(STATE_PASSIVE)
+        self.set_layer(self.engine.default_layer)
+
+    def set_matrix_polling(self, on):
+        """Tray switch between the two modes. They never mix: passive mode
+        listens to the keys Windows receives and sends nothing; matrix
+        polling reads everything (layers and highlights) from the keyboard
+        and keeps the listener off."""
+        on = bool(on)
+        was_polling = self.worker is not None
+        self.settings.set("matrix_polling", on)
+        self.tray.set_polling(on)
+        self.tray.set_device_actions_enabled(on)
+        self.tray.set_sound_enabled(not on)    # the sound needs the listener
+        self._sentinels.clear()           # the layer source changes wholesale
+        if on and self.worker is None and self.make_worker is not None:
+            self.attach_worker(self.make_worker())
+        elif not on and self.worker is not None:
+            self.detach_worker()
+        if self.worker is None:
+            self.tray.set_state(STATE_PASSIVE)
+            self.start_listener()         # idempotent; covers startup too
+        if was_polling != on:
+            # whatever the other source had highlighted is gone with it
+            self._passive_pressed.clear()
+            self._engine_pressed = frozenset()
+            self._sentinel_visual = None
+            if on:
+                self._stop_listener()
+            self.overlay.set_visuals(frozenset(), frozenset())
+
     def push_config(self):
         """Hand the worker the keymap on display plus the tap-hold timing."""
         override = float(self.settings.get("tapping_term") or 0)
@@ -288,12 +345,72 @@ class Controller(QObject):
         if self.worker is not None:
             self.worker.request_unlock()
 
+    # -------------------------------------------------- layer signal keys
+    def _layer_holders(self, layer):
+        """Positions of the layer keys that activate `layer`, from the
+        keymap on display (default layer). The highlight shows the user
+        which physical key is keeping this layer up."""
+        holders = {}
+        if not (0 <= layer < self.keymap.layer_count):
+            return holders
+        for r in range(self.keymap.rows):
+            for c in range(self.keymap.cols):
+                key = self.keymap.key_at(0, r, c)
+                if key.layer_kind is not None and key.layer_arg == layer:
+                    holders[(r, c)] = key
+        return holders
+
+    def _sentinel_layer(self):
+        """Highest layer whose signal key is currently held (None: none)."""
+        layers = [(kc - SENTINEL_BASE_KC) + SENTINEL_BASE_LAYER
+                  for kc in self._sentinels]
+        layers = [l for l in layers if 0 <= l < self.keymap.layer_count]
+        return max(layers) if layers else None
+
+    def _apply_sentinels(self, reset=False):
+        """Derive layer, highlight and title from the held signal keys and
+        run them through set_visual - same path the polls use, so the
+        layer-key sound, title and visibility behave identically. The layer
+        keys pointing at the layer are shown pressed (the polls get that
+        from the matrix; here the signal key is the evidence)."""
+        if reset:
+            self._sentinel_visual = None
+        if self.worker is not None:
+            return                          # polls own the layers while on
+        layer = self._sentinel_layer()
+        if layer is None:
+            if self._sentinel_visual is None:
+                return                      # nothing was shown; stay quiet
+            self._sentinel_visual = None
+            self._vis = None                # no stale pressed set downstream
+            self._engine_pressed = frozenset()
+            self.overlay.set_visuals(frozenset(self._passive_pressed),
+                                     frozenset())
+            if self.overlay.layer_no != self.engine.default_layer:
+                self.set_layer(self.engine.default_layer)
+            return
+        holders = self._layer_holders(layer)
+        sources = sorted({key.code for key in holders.values()})
+        if self._sentinel_visual == (layer, sources):
+            return                          # keymap reload produced the same view
+        self._sentinel_visual = (layer, sources)
+        self.set_visual(layer, frozenset(holders), frozenset(),
+                        sources, False, holders)
+
+    def _sentinel_for(self, kc):
+        """The signal-key layer for a keycode, or None."""
+        offset = kc - SENTINEL_BASE_KC
+        if not (0 <= offset < SENTINEL_COUNT):
+            return None
+        layer = offset + SENTINEL_BASE_LAYER
+        return layer if 0 <= layer < self.keymap.layer_count else None
+
     # ------------------------------------------------------ passive keys
     def start_listener(self):
         """Listen for the keys the keyboard sends to Windows (read-only).
-        Together with the matrix polls (which only watch the layer keys)
-        this is what highlights normal keys."""
-        if self._listener is not None:
+        The passive mode's only source; may be called again after
+        _stop_listener() - a stopped listener thread cannot be reused."""
+        if self._listener is not None and self._listener.isRunning():
             return
         self._listener = RawKeyListener()
         self._listener.sigKey.connect(self.on_passive_key)
@@ -303,28 +420,43 @@ class Controller(QObject):
                 f"请把 layerhud.log 发给开发者"))
         self._listener.start()
 
+    def _stop_listener(self):
+        listener, self._listener = self._listener, None
+        if listener is not None:
+            listener.stop()
+            listener.wait(1000)
+
     def on_passive_key(self, kc, mods, mods_phys, down,
                        make_code=0, flags=0):
         """A key the keyboard sent to Windows (any keyboard, no polling).
 
-        Maps the keycode back to a matrix position on the layer being shown
-        and highlights it. The engine is not touched here - it belongs to
-        the worker thread; the polls keep the layer keys, this path keeps
-        everything else. Modifier key events (0xE0-0xE7) highlight their cap
-        like any other key - but only physical ones: a modifier the firmware
-        holds without a key event (a tap-hold's shift) sends nothing here.
+        Passive mode only. Maps the keycode back to a matrix position on
+        the layer being shown and highlights it. A layer signal key (held by
+        the firmware while its layer is active) switches the layer instead.
+        Modifier key events (0xE0-0xE7) highlight their cap like any other
+        key - but only physical ones: a modifier the firmware holds without
+        a key event (a tap-hold's shift) sends nothing here.
 
-        A keycode that matches nothing on the shown layer means the
-        firmware has already switched layers (a tap-hold key settles the
-        moment this key goes down - faster than our tapping term): ask the
-        worker to settle its pending key at once and highlight on the layer
-        that uniquely explains the keycode. Candidates are filtered by the
-        physical modifiers (`mods_phys`): a plain key cannot have produced
-        a report whose shift nobody pressed, so it cannot mask the modded
-        key that did.
+        A keycode that matches nothing on the shown layer is looked up on
+        the other layers and highlighted where exactly one layer explains
+        it (e.g. a key of layer 1, which has no signal key of its own).
+        Candidates are filtered by the physical modifiers (`mods_phys`): a
+        plain key cannot have produced a report whose shift nobody pressed,
+        so it cannot mask the modded key that did.
         """
-        if self.keymap is None or \
+        if self.keymap is None or self.worker is not None or \
                 not (0x04 <= kc <= 0x73 or 0xE0 <= kc <= 0xE7):
+            return                      # polling mode: the matrix is the source
+        # a layer signal key switches the layer and is not typing: no
+        # strike sound, no keycap highlight. (This path only runs in the
+        # passive mode - matrix polling keeps the listener off.)
+        offset = kc - SENTINEL_BASE_KC
+        if 0 <= offset < SENTINEL_COUNT:
+            if down:
+                self._sentinels.add(kc)
+            else:
+                self._sentinels.discard(kc)
+            self._apply_sentinels()
             return
         if down:
             self.sounds.play_keycode(kc)
@@ -341,11 +473,6 @@ class Controller(QObject):
             if len(matches) == 1:
                 layer, pos = matches[0]
                 how = f"inferred L{layer}"
-                # only a plain key on another layer proves the firmware has
-                # already settled its tap-hold; a modifier may just be held
-                # while typing - it must not settle the pending key
-                if self.worker is not None and not 0xE0 <= kc <= 0xE7:
-                    self.worker.force_settle()   # match the firmware now
         if _KEYTRACE:
             tail = (f"-> [{pos[0]},{pos[1]}] {how}" if pos is not None
                     else "-> no match")
@@ -444,11 +571,32 @@ class Controller(QObject):
     # ----------------------------------------------------------- keymaps
     def use_keymap(self, keymap):
         """Show another keymap (reloaded file, or the keyboard's live one)."""
+        if self.worker is None and keymap.uid != self._file_uid:
+            # another keyboard's file: the whole device context (cached
+            # definition, key widths, custom names) belongs to it, and
+            # passive mode has no device to correct any of that - a fresh
+            # start applies it cleanly
+            self.tray.hint("键位文件属于另一块键盘，LayerHUD 即将退出，"
+                           "请重新打开以加载新文件")
+            QTimer.singleShot(0, self.app.quit)
+            return
         self.keymap = keymap
         self.source_keys = {}
         self.board = None
         self.push_config()
+        if self.worker is None:
+            # same keyboard, new layout: its cached device definition
+            # (real key widths, custom names) if we have one, grid otherwise
+            definition = cached_definition(self.settings.cache_dir(),
+                                           keymap.uid)
+            if definition is not None:
+                self._apply_definition(definition)
+            else:
+                self.definition = None
+                self.device_geometry = None
+                self.refresh_board()
         self.set_layer(self.engine.effective_layer())
+        self._apply_sentinels(reset=True)   # retitle for the new file
 
     def reload_keymap(self, path=None, auto=False):
         """Load the backup file; the previous keymap stays if it fails."""
@@ -550,9 +698,7 @@ class Controller(QObject):
         if self.worker is not None:
             self.worker.stop()
             self.worker.wait(2000)
-        if self._listener is not None:
-            self._listener.stop()
-            self._listener.wait(1000)
+        self._stop_listener()
         self.sounds.close()
 
     def quit(self):
@@ -748,6 +894,7 @@ def run(argv, args):
     tray.click_through_toggled.connect(controller.toggle_click_through)
     tray.always_show_toggled.connect(controller.toggle_always_show)
     tray.live_toggled.connect(controller.set_live_mode)
+    tray.poll_toggled.connect(controller.set_matrix_polling)
     tray.sound_toggled.connect(controller.toggle_sound)
     tray.reconnect_requested.connect(controller.reconnect)
     tray.unlock_requested.connect(controller.request_unlock)
@@ -796,12 +943,17 @@ def run(argv, args):
         app.aboutToQuit.connect(player.deleteLater)
         player.start()
     else:
-        from .device_worker import DeviceWorker
-        worker = DeviceWorker(keymap, settings, settings.cache_dir(),
-                              log_dir=os.path.dirname(settings.path))
-        controller.attach_worker(worker)
+        def make_worker():
+            from .device_worker import DeviceWorker
+            return DeviceWorker(keymap, settings, settings.cache_dir(),
+                                log_dir=os.path.dirname(settings.path))
+        controller.make_worker = make_worker
+        # two modes, never mixed: the default is passive-only (layers come
+        # from the F13-F20 signal keys, nothing is sent to the keyboard);
+        # matrix polling reads layers and highlights from the keyboard and
+        # keeps the listener off. set_matrix_polling starts the right one.
+        controller.set_matrix_polling(settings.get("matrix_polling"))
         controller.sync_visibility()
-        controller.start_listener()      # passive keys (hybrid mode)
 
     ret = app.exec()
     controller.shutdown()

@@ -20,6 +20,10 @@ DEFAULTS = {
                               # key tapped and released entirely between two
                               # polls (TG taps ~60 ms) is not seen, so this
                               # must stay well below a tap's duration
+    "matrix_polling": False,  # poll the matrix over Vial raw HID (stock
+                              # firmware); off = passive only: the layer comes
+                              # from the F13-F20 signal keys a patched firmware
+                              # holds while a layer is active, nothing is sent
     "pos": None,              # [x, y] saved window position
     "tapping_term": 0.0,      # ms; 0 = take it from the Vial backup/keyboard
     "live_keymap": False,     # show what the keyboard has, not the JSON file

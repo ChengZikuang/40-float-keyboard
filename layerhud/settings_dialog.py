@@ -26,9 +26,10 @@ class SettingsDialog(QDialog):
             self.poll.setValue(60)
         self.poll.setToolTip(
             "两次读取矩阵请求之间的间隔，所有状态下都保持不变。\n"
-            "混合模式：普通按键由系统侧被动监听高亮，轮询只负责层键。\n"
-            "调大间隔可以减少固件冻结，但快速轻敲层键（如 TG）可能\n"
-            "落在两次轮询之间而被漏掉；不建议大于 100 ms。")
+            "矩阵轮询模式下，层和按键高亮都来自读取矩阵。\n"
+            "部分固件在轮询时可能出现延迟（例如约 1 秒的卡顿），\n"
+            "调大间隔可以减轻；但快速轻敲（如 TG）可能落在两次\n"
+            "轮询之间而被漏掉。")
         form.addRow("轮询间隔", self.poll)
 
         self.scale = QDoubleSpinBox()
