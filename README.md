@@ -295,6 +295,13 @@ build.bat   # 产物 dist\LayerHUD.exe
 | `winorder.py` | 查看浮窗在 Windows Z 序中的位置 |
 | `gen_qmk_codes.py` | 由 QMK / vial-qmk 头文件重新生成 `layerhud/qmk_codes_data.py` |
 
+所有工具都在仓库根目录、用项目 venv 启动。例如纯被动监听的 `probe_rawinput.py`
+（打印每个按键的原始字段和换算出的键码，不连键盘、不发任何请求，Ctrl+C 结束）：
+
+```bash
+.venv\Scripts\python.exe -I tools\probe_rawinput.py
+```
+
 注意：`probe_keyboard.py` 轮询很密（约 10 ms），按已掌握的规律这会诱发冻结态；
 用它测"正不正常"时要多加解读。`hid_stall_ab.py` 的 write-failed 分支有一个
 未定义变量（`extra`）会在设备真掉线时崩掉工具本身；`poll_patterns.py` 对
