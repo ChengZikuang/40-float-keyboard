@@ -146,8 +146,8 @@ USB (Vial raw HID, usage 0xFF60/0x61)
   与备份 JSON 比对，不一致时托盘气泡提醒；可切换为"直接读取键盘键位"。
   （仅矩阵轮询模式）
 - 按键音效（默认关，**仅纯被动模式**）：每次按下播放一声打字音（内置
-  `assets/typewriter.mp3`，经随机音高/电平变体去重复感；层键在信号键按下时
-  响一声）。矩阵轮询模式没有音效，托盘里的开关置灰。
+  `assets/typewriter.mp3`，音源取自 EdClub 的 TypingClub；经随机音高/电平变体
+  去重复感；层键在信号键按下时响一声）。矩阵轮询模式没有音效，托盘里的开关置灰。
   托盘开关 + 设置里调音量；无音频设备或库缺失时自动失效，不影响其它功能。
   启停与失败原因写入日志；打包所需的 hiddenimports 见"运行方式"一节。
 - 解锁流程：识别 Vial 锁定状态，显示要按住的两个键，用户点击后才跑 5 秒
@@ -299,7 +299,7 @@ backup/               已废弃的自适应轮询策略（poll_policy.py）；�
 托盘里的"显示悬浮键盘"。**右键点悬浮窗（或标题栏空白处）会弹出和托盘一样的
 菜单**，里面同样有"退出程序"。浮窗左上角齿轮打开设置；在标题栏外双击也能打开。
 
-<p align="center"><img src="docs/screenshots/tray_menu.jpg" width="254" alt="托盘菜单"></p>
+<p align="center"><img src="docs/screenshots/tray_menu.jpg" width="287" alt="托盘菜单"></p>
 
 ## 设置（浮窗左上角齿轮）
 
@@ -435,9 +435,10 @@ build.bat   # 产物 dist\LayerHUD.exe
   都会错（层键不受影响；未实机验证）。
 - 解锁倒计时的轮询间隔是 100 ms，与固件判定阈值（`timer_elapsed > 100`）
   相同、余量为零；官方 Vial 用 200 ms。理论上可能因一次请求晚到而重置倒计时。
-- `assets/typewriter.mp3` 授权不明：内嵌 XMP 显示 2016-05-07 由 Adobe
-  Audition CC 2015（Macintosh）保存，早于本项目十年，仓库里没有授权记录。
-  公开发布视频或分发 exe 前应替换为自有采样（顺带更贴近真实键盘音色）。
+- `assets/typewriter.mp3` 授权不明：音源取自 EdClub 的 TypingClub
+  （typingclub.com）打字网站内置的按键音效文件；内嵌 XMP 显示 2016-05-07 由
+  Adobe Audition CC 2015（Macintosh）保存，仓库里没有授权记录。公开发布视频
+  或分发 exe 前应替换为自有采样（顺带更贴近真实键盘音色）。
 - 无应用图标和版本资源；`requirements.txt` 未锁版本；`qmk_codes_data.py` 由
   QMK 头文件生成（GPL-2.0-or-later），本仓库尚未声明自己的许可证。
 
@@ -458,5 +459,5 @@ build.bat   # 产物 dist\LayerHUD.exe
 本项目代码以 [GPL-2.0](LICENSE) 发布。`layerhud/qmk_codes_data.py` 的数值键码表
 由 QMK 的头文件生成（QMK 固件为 GPL-2.0+，见 `tools/gen_qmk_codes.py`），随本项目
 一并按 GPL-2.0 分发。按键音效依赖的 `miniaudio`（PyPI 包，含捆绑的 miniaudio C
-库与解码器）为 MIT 许可。`assets/typewriter.mp3` 来源与授权未明（见"已知问题
-与缺陷"），分发前需处理。
+库与解码器）为 MIT 许可。`assets/typewriter.mp3` 的音源取自 EdClub 的
+TypingClub（typingclub.com），授权未明（见"已知问题与缺陷"），分发前需处理。
