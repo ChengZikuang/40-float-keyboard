@@ -106,6 +106,8 @@ SC_TO_KC.update({0x4A: 0x56, 0x4E: 0x57})         # KP- KP+
 SC_TO_KC.update(_range(0x3B, 10, 0x3A))           # F1-F10
 SC_TO_KC.update({0x45: 0x53, 0x46: 0x47})         # NumLock ScrollLock
 SC_TO_KC.update({0x57: 0x44, 0x58: 0x45})         # F11 F12
+SC_TO_KC.update(_range(0x64, 11, 0x68))           # F13-F23
+SC_TO_KC.update({0x76: 0x73})                     # F24
 
 # Dual-legend keys (make code -> (navigation, keypad)): NumLock on makes
 # them keypad digits, off makes them navigation. Decided by the VKey, which

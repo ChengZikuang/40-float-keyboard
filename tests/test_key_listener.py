@@ -49,6 +49,10 @@ class TestKeycodeFor(unittest.TestCase):
             (0x42, 0x43), (0x43, 0x44),                  # F1-F10
             (0x44, 0x57), (0x45, 0x58),                  # F11 F12
             (0x53, 0x45), (0x47, 0x46),                  # NumLock ScrLk
+            (0x68, 0x64), (0x69, 0x65), (0x6A, 0x66), (0x6B, 0x67),
+            (0x6C, 0x68), (0x6D, 0x69), (0x6E, 0x6A), (0x6F, 0x6B),
+            (0x70, 0x6C), (0x71, 0x6D), (0x72, 0x6E),    # F13-F23
+            (0x73, 0x76),                                # F24
         ]
         for kc, sc in pairs:
             with self.subTest(kc=hex(kc), sc=hex(sc)):
@@ -95,6 +99,9 @@ class TestKeycodeFor(unittest.TestCase):
     def test_unknown_make_codes_are_dropped(self):
         self.assertIsNone(keycode_for(0x00, 0, 0x00))
         self.assertIsNone(keycode_for(0x63, 0, 0x00))
+        # the gaps between F23 and F24 are not function keys
+        self.assertIsNone(keycode_for(0x6F, 0, 0x00))
+        self.assertIsNone(keycode_for(0x77, 0, 0x00))
 
     def test_modifier_make_codes_map_to_qmk_modifier_keycodes(self):
         """Every modifier key must carry the QMK basic modifier keycode
