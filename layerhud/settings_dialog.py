@@ -14,6 +14,9 @@ class SettingsDialog(QDialog):
         self.reset_position = False
         self.setWindowTitle("设置 — LayerHUD")
         self.setMinimumWidth(380)
+        # the overlay is always-on-top; without this flag the dialog opens
+        # underneath it (and under any other foreground window)
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
 
         form = QFormLayout(self)
 

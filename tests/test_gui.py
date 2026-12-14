@@ -944,6 +944,12 @@ class TestSettingsDialog(unittest.TestCase):
         dlg.accept()
         self.assertEqual(settings.get("poll_ms"), 120)
 
+    def test_dialog_stays_on_top(self):
+        """The overlay is always-on-top; without this flag the settings
+        dialog opens underneath it (and under other foreground windows)."""
+        dlg = SettingsDialog(temp_settings())
+        self.assertTrue(bool(dlg.windowFlags() & Qt.WindowStaysOnTopHint))
+
 
 class TestRawKeyListener(unittest.TestCase):
     """The real listener thread, on Windows (no key injection needed)."""
